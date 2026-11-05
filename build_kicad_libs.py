@@ -222,6 +222,81 @@ def upgrade(path: Path, kind: str) -> Path:
 # build
 # --------------------------------------------------------------------------
 
+
+# ---------------------------------------------------------------------------
+# 3D models: every footprint uses the model file that sits next to it
+# ---------------------------------------------------------------------------
+# Rule, applied on every build so nobody edits (model ...) paths by hand:
+#   1. <footprint stem>.step|.stp|.wrl|.igs in the same part folder, else
+#   2. the folder's only model file (variants such as ESD9B5-0ST5G-L/-M), else
+#   3. leave an existing ${KICAD...} stock reference alone, else warn.
+# An existing model block keeps its offset/scale/rotate - only the path is
+# rewritten - so a vendor model that needed a rotation stays aligned.
+
+def _model_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of every top-level '(model ...)' block, quote-aware."""
+    spans, i = [], 0
+    while True:
+        i = text.find("(model", i)
+        if i < 0:
+            return spans
+        depth, j, in_str = 0, i, False
+        while j < len(text):
+            c = text[j]
+            if in_str:
+                if c == "\\":
+                    j += 1
+                elif c == '"':
+                    in_str = False
+            elif c == '"':
+                in_str = True
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        spans.append((i, j + 1))
+        i = j + 1
+
+
+def link_model(fp: Path, part, text: str, warn: list[str]) -> str:
+    own = next((m for m in part.models if m.stem == fp.stem), None)
+    if own is None and len(part.models) == 1:
+        own = part.models[0]
+    spans = _model_spans(text)
+    paths = [MODEL_RE.search(text[a:b]).group(2) for a, b in spans
+             if MODEL_RE.search(text[a:b])]
+
+    if own is None:
+        if any(p.startswith("${KICAD") for p in paths):
+            return text                                  # valid stock model
+        if paths:
+            warn.append(f"{fp.stem}: unresolved 3D model path {paths[0]}")
+        elif part.models:
+            warn.append(f"{fp.stem}: several models in {part.folder.name}, "
+                        f"none named {fp.stem}.* - rename one")
+        else:
+            warn.append(f"{fp.stem}: no 3D model in {part.folder.name}")
+        return text
+
+    target = f"{MODEL_VAR}/{own.name}"
+    if spans:
+        a, b = spans[0]
+        block = MODEL_RE.sub(lambda m: f'{m.group(1)}"{target}"', text[a:b], count=1)
+        if len(spans) > 1:
+            warn.append(f"{fp.stem}: {len(spans)} model blocks, kept the first")
+        # drop extra blocks (back to front so offsets stay valid)
+        for x, y in reversed(spans[1:]):
+            text = text[:x].rstrip() + text[y:]
+        return text[:a] + block + text[b:]
+
+    add = (f'\n  (model "{target}"\n'
+           f'    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))\n  )')
+    close = text.rstrip().rfind(")")
+    return text[:close] + add + "\n" + text[close:]
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--upgrade", action="store_true",
@@ -277,29 +352,7 @@ def main() -> int:
                 fp_index[fp.stem] = nick
                 text = fp.read_text(encoding="utf-8", errors="replace")
 
-                local = {m.name: m for m in part.models}
-
-                def fix(m: re.Match) -> str:
-                    path = m.group(2)
-                    base = path.replace("\\", "/").split("/")[-1]
-                    if base in local or base in model_names:
-                        return f'{m.group(1)}"{MODEL_VAR}/{base}"'
-                    if path.startswith("${KICAD"):
-                        return m.group(0)          # valid stock model, leave alone
-                    warn.append(f"{fp.stem}: unresolved 3D model path {path}")
-                    return m.group(0)
-
-                text = MODEL_RE.sub(fix, text)
-
-                # footprint has no model at all but the part folder ships one
-                if "(model" not in text and part.models:
-                    add = "\n  " + "\n  ".join(
-                        f'(model "{MODEL_VAR}/{m.name}"\n'
-                        f'    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))\n  )'
-                        for m in part.models)
-                    close = text.rstrip().rfind(")")
-                    text = text[:close] + add + "\n" + text[close:]
-                    warn.append(f"{fp.stem}: added missing 3D model reference")
+                text = link_model(fp, part, text, warn)
 
                 if not args.check:
                     (pretty / fp.name).write_text(text, encoding="utf-8")

@@ -1,9 +1,0 @@
-EESchema-DOCLIB  Version 2.0
-#
-$CMP 74LVC1G14SE-7
-D SINGLE SCHMITT-TRIGGER INVERETER
-K
-F https://www.diodes.com//assets/Datasheets/74LVC1G14.pdf
-$ENDCMP
-#
-#End Doc Library
