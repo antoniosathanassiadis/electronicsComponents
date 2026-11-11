@@ -98,7 +98,8 @@ def top_level_blocks(text: str) -> list[str]:
 
 SYM_NAME_RE = re.compile(r'\(\s*symbol\s+"((?:[^"\\]|\\.)*)"')
 FP_PROP_RE = re.compile(r'(\(\s*property\s+"Footprint"\s+)"(?:[^"\\]|\\.)*"')
-MODEL_RE = re.compile(r'(\(\s*model\s+)"((?:[^"\\]|\\.)*)"')
+# path may be quoted ("...") or bare (old SamacSys exports: (model 74LVC595AD,118.stp ...))
+MODEL_RE = re.compile(r'(\(\s*model\s+)("(?:[^"\\]|\\.)*"|[^\s()]+)')
 FP_VAL_RE = re.compile(r'\(\s*property\s+"Footprint"\s+"((?:[^"\\]|\\.)*)"')
 
 
@@ -265,37 +266,46 @@ def link_model(fp: Path, part, text: str, warn: list[str]) -> str:
     own = next((m for m in part.models if m.stem == fp.stem), None)
     if own is None and len(part.models) == 1:
         own = part.models[0]
-    spans = _model_spans(text)
-    paths = [MODEL_RE.search(text[a:b]).group(2) for a, b in spans
-             if MODEL_RE.search(text[a:b])]
+    blocks = []                                   # (start, end, path, is_stock)
+    for a, b in _model_spans(text):
+        m = MODEL_RE.search(text[a:b])
+        path = m.group(2).strip('"') if m else ""
+        blocks.append((a, b, path, path.startswith("${KICAD")))
+    local = [x for x in blocks if not x[3]]       # vendor / own references
+    stock = [x for x in blocks if x[3]]           # ${KICAD...}: always kept
 
     if own is None:
-        if any(p.startswith("${KICAD") for p in paths):
-            return text                                  # valid stock model
-        if paths:
-            warn.append(f"{fp.stem}: unresolved 3D model path {paths[0]}")
-        elif part.models:
-            warn.append(f"{fp.stem}: several models in {part.folder.name}, "
-                        f"none named {fp.stem}.* - rename one")
-        else:
-            warn.append(f"{fp.stem}: no 3D model in {part.folder.name}")
+        if local:
+            warn.append(f"{fp.stem}: unresolved 3D model path {local[0][2]}")
+        elif not stock:
+            warn.append(f"{fp.stem}: no 3D model in {part.folder.name}"
+                        + (" - several model files, none named after the footprint" if part.models else ""))
         return text
 
-    target = f"{MODEL_VAR}/{own.name}"
-    if spans:
-        a, b = spans[0]
-        block = MODEL_RE.sub(lambda m: f'{m.group(1)}"{target}"', text[a:b], count=1)
-        if len(spans) > 1:
-            warn.append(f"{fp.stem}: {len(spans)} model blocks, kept the first")
-        # drop extra blocks (back to front so offsets stay valid)
-        for x, y in reversed(spans[1:]):
-            text = text[:x].rstrip() + text[y:]
-        return text[:a] + block + text[b:]
+    target = f'"{MODEL_VAR}/{own.name}"'
+    if not local:
+        if stock:
+            return text                           # stock models only (e.g. Pico): leave alone
+        add = (f'\n  (model {target}\n'
+               f'    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))\n  )')
+        close = text.rstrip().rfind(")")
+        return text[:close] + add + "\n" + text[close:]
 
-    add = (f'\n  (model "{target}"\n'
-           f'    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))\n  )')
-    close = text.rstrip().rfind(")")
-    return text[:close] + add + "\n" + text[close:]
+    # first vendor block -> own model (offset/scale/rotate kept); further
+    # vendor blocks are duplicates of the same part (e.g. .wrl + .stp): drop
+    first = local[0]
+    out, pos = [], 0
+    for a, b, path, is_stock in blocks:
+        out.append(text[pos:a])
+        if (a, b) == (first[0], first[1]):
+            out.append(MODEL_RE.sub(lambda m: f"{m.group(1)}{target}", text[a:b], count=1))
+        elif is_stock:
+            out.append(text[a:b])
+        else:
+            out[-1] = out[-1].rstrip(" \t")
+        pos = b
+    out.append(text[pos:])
+    return "".join(out)
 
 def main() -> int:
     ap = argparse.ArgumentParser()
