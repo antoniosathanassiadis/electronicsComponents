@@ -29,17 +29,20 @@ export PATH="/Applications/KiCad/KiCad.app/Contents/MacOS:$PATH"   # macOS
 python3 build_kicad_libs.py --upgrade
 ```
 
-Expected output:
+Expected output (numbers grow with the library):
 
 ```
-29 symbols, 45 footprints, 39 3D models -> .../build
-25 symbol->footprint links repaired, 2 hand-set defaults kept
+49 symbols, 66 footprints, 63 3D models -> .../build
+42 symbol->footprint links repaired, 2 hand-set defaults kept
 
-1 item(s) need attention:
-  - R: no default footprint, candidates ['R_0603', 'R_0805'] - ...
+n item(s) need attention:
+  - LEMO_00_Socket: no 3D model in LEMO_00_Socket
+  ...
 ```
 
-That single item is intentional; see [Known state](#known-state).
+Every line in that list is something to act on (or a known exception, see
+[Known state](#known-state)); the [3D models](#3d-models) section explains
+the model messages.
 
 If `kicad-cli` is not on `PATH` the script prints a warning and merges anyway.
 That usually still loads, but prefer `--upgrade`.
@@ -62,9 +65,9 @@ Global** (and again under Manage Footprint Libraries), or paste the generated
 tables, which is faster:
 
 ```bash
-# macOS, KiCad 9:   ~/Library/Preferences/kicad/9.0
-# Linux, KiCad 9:   ~/.config/kicad/9.0
-cd ~/Library/Preferences/kicad/9.0
+# macOS, KiCad 10:  ~/Library/Preferences/kicad/10.0
+# Linux, KiCad 10:  ~/.config/kicad/10.0
+cd ~/Library/Preferences/kicad/10.0
 cp sym-lib-table sym-lib-table.orig
 cp fp-lib-table  fp-lib-table.orig
 ```
@@ -116,10 +119,20 @@ python3 build_kicad_libs.py --upgrade
 KiCad caches libraries. After a rebuild, open **Preferences → Manage Symbol
 Libraries → OK**, or restart, to pick up the changes.
 
+Boards keep their own copy of every footprint, including the 3D model path.
+To pull library changes into an existing board, run **Tools → Update
+Footprints from Library** in the PCB editor and tick the option that updates
+3D models; F8 alone does not refresh footprints that are already placed.
+
+**Edit parts in the source folders, never in `build/`.** The Footprint and
+Symbol Editors open the generated copies, and the next build overwrites them.
+
 ### Naming rules the scripts rely on
 
 - The 3D model file must be named after the **footprint**, not the vendor part
-  number. `LMV321_SOIC.kicad_mod` pairs with `LMV321_SOIC.step`.
+  number. `LMV321_SOIC.kicad_mod` pairs with `LMV321_SOIC.step`. The path
+  written inside the footprint does not matter — the build replaces it (see
+  [3D models](#3d-models)).
 - If a folder holds exactly one footprint, symbols in it link to it
   automatically. With several, the symbol is linked only when a footprint's
   name matches the symbol's; otherwise set the Footprint property yourself and
@@ -144,8 +157,9 @@ on a dirty git tree. Idempotent.
 - normalises CRLF to LF (vendor exports are CRLF, KiCad's own files are LF)
 - renames vendor order codes to readable symbol names, keeping the MPN in
   `Description` so the chooser still finds it by part number
-- repoints stale `(model …)` paths at the sibling model file, and inserts a
-  model block into footprints that have a model file but no reference to it
+- repoints stale `(model …)` paths at the sibling model file in the source
+  tree (optional since the build enforces the same rule on its output, but it
+  keeps the source footprints self-consistent)
 - anchors the Raspberry Pi Pico footprints at `${KICAD9_3DMODEL_DIR}`
 - sets a default footprint for multi-variant parts
 - deletes legacy `.lib` / `.dcm` / `.mod` / `.bak` / `.DS_Store` and the symbol
@@ -155,7 +169,9 @@ on a dirty git tree. Idempotent.
 
 Generates `build/` — merged symbol libraries, `.pretty` footprint directories,
 a shared `AA.3dshapes/`, and ready-to-paste library tables. Never writes outside
-`build/`.
+`build/`. It also repairs symbol→footprint links and links every footprint to
+its 3D model on every run (next section), so the source files never need hand
+edits for either.
 
 ```bash
 python3 build_kicad_libs.py --check      # report only, writes nothing
@@ -164,6 +180,47 @@ python3 build_kicad_libs.py --upgrade    # normalise formats, then build
 
 `load_components.sh` and `load_list_of_components.py` are the earlier
 copy-everything-into-one-folder approach and are superseded by these.
+
+### 3D models
+
+Every footprint written to `build/` is linked to a model in the **same part
+folder**, by this rule:
+
+1. `<footprint name>.step` (or `.stp`, `.wrl`, `.igs`) next to the footprint;
+2. otherwise the folder's **only** model file — this is how the `ESD9B5-0ST5G`
+   variants share one STEP;
+3. otherwise an existing `${KICAD…}` reference to KiCad's stock models is kept
+   (the Raspberry Pi Pico footprints);
+4. otherwise the footprint is reported and left without a model.
+
+The model is referenced as `${AA_3DMODELS}/<file>`, and the file is copied into
+`build/AA.3dshapes/`. Details:
+
+- **Offset, scale and rotation are kept.** Only the path in the footprint's
+  model block is rewritten, so a vendor model that needed a rotation or
+  offset to sit correctly stays aligned. Set those values once in the source
+  footprint (e.g. the PMBT2369 SOT-23 model) and every rebuild keeps them.
+- **Quoted and bare paths are both recognised.** Older SamacSys exports write
+  `(model 74LVC595AD,118.stp …)` without quotes.
+- **Several model blocks:** `${KICAD…}` references are always kept. The first
+  vendor reference is pointed at the part's own model; further vendor blocks
+  (typically a `.wrl` + `.stp` pair of the same part) are dropped.
+- **No model block at all:** one is inserted with zero offset and rotation.
+
+Messages in the "need attention" list:
+
+| Message | Meaning | Action |
+| --- | --- | --- |
+| `no 3D model in <folder>` | the folder has no model file | add `<footprint>.step` |
+| `... several model files, none named after the footprint` | rule 1 and 2 both fail | rename the right file after the footprint |
+| `unresolved 3D model path <path>` | the footprint points at a vendor file and the folder has no model | add the model file |
+
+To check a single part after a build:
+
+```bash
+grep "(model" build/AA_active.pretty/74LVC595AD.kicad_mod
+# (model "${AA_3DMODELS}/74LVC595AD.step"
+```
 
 ---
 
@@ -179,6 +236,14 @@ copy-everything-into-one-folder approach and are superseded by these.
   pinout so the graphics are valid, but confirm the part before trusting it.
 - **`STM32G473CBT6` keeps its MPN as the symbol name**, deliberately — it reads
   better on a schematic than the folder name `STM32G4-73CBT6-LQFP48`.
+- **`LEMO_00_Socket` has no 3D model yet.**
+- **`BCP56-6` has no STEP in its folder.** A SOT-223 model (e.g. KiCad's
+  `Package_TO_SOT_SMD.3dshapes/SOT-223-3_TabPin2.step`, copied in as
+  `BCP56-6.step`) works; the footprint origin is at pad 1, so set the offset
+  once in the source footprint.
+- **The Pico footprints use KiCad's stock models** via `${KICAD9_3DMODEL_DIR}`
+  (set in `fix_components.sh`). If they do not resolve under KiCad 10, change
+  `KICAD_VAR` in `fix_components.sh` to `${KICAD10_3DMODEL_DIR}` and re-run it.
 
 ---
 
