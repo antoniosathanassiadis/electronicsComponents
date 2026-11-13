@@ -178,8 +178,8 @@ python3 build_kicad_libs.py --check      # report only, writes nothing
 python3 build_kicad_libs.py --upgrade    # normalise formats, then build
 ```
 
-`load_components.sh` and `load_list_of_components.py` are the earlier
-copy-everything-into-one-folder approach and are superseded by these.
+`load_components.sh` is the earlier copy-everything-into-one-folder approach
+and is superseded by these.
 
 ### 3D models
 
@@ -223,6 +223,40 @@ grep "(model" build/AA_active.pretty/74LVC595AD.kicad_mod
 ```
 
 ---
+
+## Ordering data (Manufacturer, MPN, Farnell, Mouser)
+
+`list_of_components.csv` holds one row per symbol and is the **only** place
+ordering data is edited. On every build, `build_kicad_libs.py` writes its
+`Manufacturer`, `MPN`, `Farnell` and `Mouser` columns into the matching symbol
+as hidden fields of the same names. Vendor-export duplicates of the same data
+(`Manufacturer_Name`, `Manufacturer_Part_Number`, `Mouser Part Number`,
+`Mouser Price/Stock`, …) are dropped from the build output so every symbol
+carries exactly one consistent set.
+
+```bash
+python3 load_list_of_components.py          # add new symbols, seed empty cells
+#   -> edit the MPN column (full orderable MPN incl. package/reel suffix)
+export MOUSER_API_KEY=...  FARNELL_API_KEY=...
+pipenv run python distributor_lookup.py     # fill empty Farnell/Mouser cells
+python3 build_kicad_libs.py --upgrade
+```
+
+- `load_list_of_components.py` never overwrites a value. It seeds empty cells
+  from the fields vendor exports already carry and keeps rows of renamed
+  symbols (reported as orphans) so their data can be moved over.
+- `distributor_lookup.py` accepts only exact MPN matches. Several matches
+  (usually cut tape vs. reel) are reported for a manual check. API keys:
+  [Mouser Search API](https://www.mouser.de/api-search/),
+  [element14 / Farnell](https://partner.element14.com). Pass symbol names to
+  query only those, `--overwrite` to re-query filled cells.
+- An empty CSV cell leaves that field of the symbol untouched.
+- Placed symbols keep their own field copies. In existing schematics run
+  **Tools → Update Symbols from Library** with the field update options
+  enabled to pull the fields in.
+- Generic `Device:R` / `Device:C` placements have no library row: set their
+  MPNs per instance in **Tools → Edit Symbol Fields**, grouped by Value and
+  Footprint.
 
 ## Known state
 

@@ -16,6 +16,8 @@ Output layout (what KiCad actually consumes):
 While merging it also repairs the two things that are broken repo-wide:
   * symbol "Footprint" properties -> "AA_<category>:<FootprintName>"
   * footprint (model ...) paths   -> "${AA_3DMODELS}/<file>"
+and writes the ordering fields (Manufacturer, MPN, Farnell, Mouser) from
+list_of_components.csv into every symbol as hidden properties.
 
 Usage:
     python3 build_kicad_libs.py                 # build
@@ -26,6 +28,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import re
 import shutil
 import subprocess
@@ -55,6 +58,23 @@ VENDORED_STOCK = {
 }
 
 MODEL_EXT = (".step", ".stp", ".wrl", ".igs")
+
+# Ordering data. list_of_components.csv is the single source of truth; its
+# columns of these names become hidden symbol properties of the same name.
+PARTS_CSV = ROOT / "list_of_components.csv"
+ORDER_FIELDS = ["Manufacturer", "MPN", "Farnell", "Mouser"]
+# Names vendor exports (SamacSys, SnapEDA, Ultra Librarian) use for the same
+# data. load_list_of_components.py seeds the CSV from them; the build then
+# drops them, so each symbol carries exactly one consistent set of fields.
+FIELD_ALIASES = {
+    "Manufacturer": ["Manufacturer", "Manufacturer_Name", "MANUFACTURER", "MF", "MFR_NAME"],
+    "MPN":          ["MPN", "Manufacturer_Part_Number", "MANUFACTURER_PART_NUMBER", "MP", "MFR_PN"],
+    "Farnell":      ["Farnell", "Farnell Part Number"],
+    "Mouser":       ["Mouser", "Mouser Part Number"],
+}
+DROP_FIELDS = ({a for names in FIELD_ALIASES.values() for a in names} - set(ORDER_FIELDS)) | {
+    "Mouser Price/Stock", "Mouser Testing Part Number", "Mouser Testing Price/Stock",
+    "Arrow Part Number", "Arrow Price/Stock", "Farnell Price/Stock"}
 SYM_HEADER = '(kicad_symbol_lib (version 20241209) (generator "build_kicad_libs")'
 
 
@@ -64,12 +84,17 @@ SYM_HEADER = '(kicad_symbol_lib (version 20241209) (generator "build_kicad_libs"
 
 def top_level_blocks(text: str) -> list[str]:
     """Return the direct children of the outermost s-expression."""
+    return [text[a:b] for a, b in child_spans(text)]
+
+
+def child_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of the direct children of the outermost s-expression."""
     try:
         start_root = text.index("(")
     except ValueError:
         return []
     depth, in_str, esc, start = 0, False, False, None
-    out: list[str] = []
+    out: list[tuple[int, int]] = []
     for j in range(start_root, len(text)):
         c = text[j]
         if in_str:
@@ -88,7 +113,7 @@ def top_level_blocks(text: str) -> list[str]:
                 start = j
         elif c == ")":
             if depth == 2 and start is not None:
-                out.append(text[start:j + 1])
+                out.append((start, j + 1))
                 start = None
             depth -= 1
             if depth == 0:
@@ -109,6 +134,9 @@ def current_footprint(block: str) -> str:
     return m.group(1) if m else ""
 
 
+PROP_RE = re.compile(r'\(\s*property\s+"((?:[^"\\]|\\.)*)"\s+"((?:[^"\\]|\\.)*)"')
+
+
 def symbol_name(block: str) -> str | None:
     m = SYM_NAME_RE.match(block.strip())
     return m.group(1) if m else None
@@ -127,6 +155,57 @@ def set_footprint(block: str, value: str) -> tuple[str, bool]:
     prop = (f'\n    (property "Footprint" "{value}" (at 0 0 0)\n'
             f'      (effects (font (size 1.27 1.27)) (hide yes))\n    )')
     return block[:close + 1] + prop + block[close + 1:], True
+
+
+def _q(s: str) -> str:
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def load_parts_csv() -> dict[str, dict[str, str]]:
+    """symbol name -> CSV row; empty if the CSV does not exist yet."""
+    if not PARTS_CSV.exists():
+        return {}
+    with PARTS_CSV.open(newline="", encoding="utf-8") as f:
+        return {r["symbol"].strip(): r for r in csv.DictReader(f)
+                if (r.get("symbol") or "").strip()}
+
+
+def apply_order_fields(block: str, row: dict[str, str]) -> tuple[str, bool]:
+    """Write ORDER_FIELDS from a CSV row into a symbol block, drop vendor
+    duplicates. Existing fields keep their position/style, only the value
+    changes; missing ones are appended hidden after the last property.
+    An empty CSV cell leaves the symbol untouched for that field."""
+    props: dict[str, re.Match] = {}
+    last = None
+    for a, b in child_spans(block):
+        m = PROP_RE.match(block, a)
+        if m:
+            props[m.group(1)] = (a, b, m)
+            last = b
+    if last is None:
+        return block, False
+    edits: list[tuple[int, int, str]] = []
+    for name in DROP_FIELDS & props.keys():
+        a, b, _ = props[name]
+        ws = len(block[:a]) - len(block[:a].rstrip())
+        edits.append((a - ws, b, ""))
+    inserts = []
+    for name in ORDER_FIELDS:
+        val = _q((row.get(name) or "").strip())
+        if not val:
+            continue
+        if name in props:
+            m = props[name][2]
+            if m.group(2) != val:
+                edits.append((m.start(2), m.end(2), val))
+        else:
+            inserts.append(f'\n    (property "{name}" "{val}" (at 0 0 0)\n'
+                           f'      (effects (font (size 1.27 1.27)) (hide yes))\n    )')
+    if inserts:
+        edits.append((last, last, "".join(inserts)))
+    for a, b, new in sorted(edits, key=lambda e: e[0], reverse=True):
+        block = block[:a] + new + block[b:]
+    return block, bool(edits)
 
 
 def _match_paren(text: str, i: int) -> int:
@@ -321,7 +400,10 @@ def main() -> int:
 
     parts = discover()
     warn: list[str] = []
-    stats = {"sym": 0, "fp": 0, "model": 0, "linked": 0, "kept": 0}
+    stats = {"sym": 0, "fp": 0, "model": 0, "linked": 0, "kept": 0, "fields": 0}
+    order_rows = load_parts_csv()
+    all_syms: set[str] = set()
+    no_mpn: list[str] = []
 
     if not args.check:
         if BUILD.exists():
@@ -397,6 +479,7 @@ def main() -> int:
                                     f"({names[name]} vs {part.rel})")
                         continue
                     names[name] = part.rel
+                    all_syms.add(name)
 
                     fp = pick_footprint(name, part.fps)
                     cur = current_footprint(blk)
@@ -415,12 +498,25 @@ def main() -> int:
                                     f"the source symbol to silence this")
                     else:
                         warn.append(f"{name}: no footprint in {part.rel}")
+
+                    row = order_rows.get(name, {})
+                    if row:
+                        blk, changed = apply_order_fields(blk, row)
+                        stats["fields"] += changed
+                    if not (row.get("MPN") or "").strip():
+                        no_mpn.append(name)
                     blocks.append(blk)
                     stats["sym"] += 1
         if blocks and not args.check:
             body = "\n".join("  " + b.replace("\n", "\n  ") for b in blocks)
             (BUILD / f"{nick}.kicad_sym").write_text(
                 f"{SYM_HEADER}\n{body}\n)\n", encoding="utf-8")
+
+    if no_mpn:
+        warn.append(f"{len(no_mpn)} symbol(s) without MPN in {PARTS_CSV.name} "
+                    f"(run load_list_of_components.py, then fill): {', '.join(sorted(no_mpn))}")
+    for orphan in sorted(set(order_rows) - all_syms):
+        warn.append(f"{PARTS_CSV.name}: row '{orphan}' matches no symbol (renamed?)")
 
     # ---- library tables --------------------------------------------------
     if not args.check:
@@ -444,7 +540,8 @@ def main() -> int:
     print(f"{stats['sym']} symbols, {stats['fp']} footprints, "
           f"{stats['model']} 3D models -> {BUILD}")
     print(f"{stats['linked']} symbol->footprint links repaired, "
-          f"{stats['kept']} hand-set defaults kept\n")
+          f"{stats['kept']} hand-set defaults kept, "
+          f"{stats['fields']} symbol(s) got ordering fields\n")
     if warn:
         print(f"{len(warn)} item(s) need attention:")
         for w in warn:
