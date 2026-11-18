@@ -363,8 +363,12 @@ def link_model(fp: Path, part, text: str, warn: list[str]) -> str:
 
     target = f'"{MODEL_VAR}/{own.name}"'
     if not local:
-        if stock:
-            return text                           # stock models only (e.g. Pico): leave alone
+        if len(stock) > 1:
+            return text                           # several stock models (Pico + headers): leave alone
+        if stock:                                 # one stock model, but the folder has our own: use it
+            a, b, _, _ = stock[0]
+            block = MODEL_RE.sub(lambda m: f"{m.group(1)}{target}", text[a:b], count=1)
+            return text[:a] + block + text[b:]
         add = (f'\n  (model {target}\n'
                f'    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))\n  )')
         close = text.rstrip().rfind(")")
