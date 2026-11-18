@@ -86,7 +86,7 @@
 		(roundrect_rratio 0.25)
 	)
 	(embedded_fonts no)
-	(model "${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step"
+	(model "${AA_3DMODELS}/R_0603.step"
 		(offset
 			(xyz 0 0 0)
 		)

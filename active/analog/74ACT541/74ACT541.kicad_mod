@@ -124,4 +124,8 @@
   (fp_line (start -0.3048 -6.5024) (end -3.81 -6.5024) (layer F.Fab) (width 0.0))
   (fp_line (start -3.81 -6.5024) (end -3.81 6.5024) (layer F.Fab) (width 0.0))
   (fp_arc (start 0.0 -6.5024) (end -0.3048 -6.5024) (angle -180.0) (layer F.Fab) (width 0.0))
+
+  (model "${AA_3DMODELS}/74ACT541.step"
+    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))
+  )
 )

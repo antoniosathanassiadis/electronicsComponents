@@ -358,6 +358,8 @@ def link_model(fp: Path, part, text: str, warn: list[str]) -> str:
         blocks.append((a, b, path, path.startswith("${KICAD")))
     local = [x for x in blocks if not x[3]]       # vendor / own references
     stock = [x for x in blocks if x[3]]           # ${KICAD...}: always kept
+    if own is not None and any(p == f"{MODEL_VAR}/{own.name}" for _, _, p, _ in blocks):
+        return text                               # already linked: keep it exactly as edited
 
     if own is None:
         if local:
@@ -400,6 +402,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--upgrade", action="store_true",
                     help="normalise file formats with kicad-cli before merging")
+    ap.add_argument("--fix-models", action="store_true",
+                    help="also write missing/stale (model ...) references into the SOURCE "
+                         ".kicad_mod files; footprints already pointing at their own model "
+                         "are never touched")
     ap.add_argument("--check", action="store_true",
                     help="report problems, write nothing")
     args = ap.parse_args()
@@ -454,7 +460,12 @@ def main() -> int:
                 fp_index[fp.stem] = nick
                 text = fp.read_text(encoding="utf-8", errors="replace")
 
-                text = link_model(fp, part, text, warn)
+                linked = link_model(fp, part, text, warn)
+                if linked != text:
+                    stats["models_fixed"] = stats.get("models_fixed", 0) + 1
+                    if args.fix_models and not args.check:
+                        fp.write_text(linked, encoding="utf-8")
+                text = linked
                 text = FPNAME_RE.sub(lambda m: f'{m.group(1)}"{fp.stem}"', text, count=1)
                 if FPNAME_RE.search(text) is None:
                     warn.append(f"{fp.stem}: could not read the footprint name")
@@ -554,7 +565,13 @@ def main() -> int:
           f"{stats['model']} 3D models -> {BUILD}")
     print(f"{stats['linked']} symbol->footprint links repaired, "
           f"{stats['kept']} hand-set defaults kept, "
-          f"{stats['fields']} symbol(s) got ordering fields\n")
+          f"{stats['fields']} symbol(s) got ordering fields")
+    n = stats.get("models_fixed", 0)
+    if n:
+        print(f"{n} footprint(s) needed a model reference - "
+              + ("written to the source files" if args.fix_models and not args.check
+                 else "fixed in build/ only; run with --fix-models to store them in the sources"))
+    print()
     if warn:
         print(f"{len(warn)} item(s) need attention:")
         for w in warn:

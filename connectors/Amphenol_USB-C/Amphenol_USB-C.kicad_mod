@@ -39,4 +39,8 @@
   (fp_line (start -5.095 2.85) (end 5.095 2.85) (layer F.CrtYd) (width 0.05))
   (fp_line (start 5.095 2.85) (end 5.095 -5.57) (layer F.CrtYd) (width 0.05))
   (fp_line (start 5.095 -5.57) (end -5.095 -5.57) (layer F.CrtYd) (width 0.05))
+
+  (model "${AA_3DMODELS}/Amphenol_USB-C.step"
+    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))
+  )
 )

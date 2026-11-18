@@ -130,7 +130,7 @@
 		(roundrect_rratio 0.25)
 	)
 	(embedded_fonts no)
-	(model "${KICAD9_3DMODEL_DIR}/LED_SMD.3dshapes/LED_0603_1608Metric.step"
+	(model "${AA_3DMODELS}/LED_0603.step"
 		(offset
 			(xyz 0 0 0)
 		)

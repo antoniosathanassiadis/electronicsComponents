@@ -81,4 +81,8 @@
   (fp_arc (start 39.5 -25.0) (end 39.5 -28.0) (angle 90.0) (layer F.Fab) (width 0.127))
   (fp_line (start 39.5 -28.0) (end -39.5 -28.0) (layer F.Fab) (width 0.127))
   (fp_arc (start -39.5 -25.0) (end -42.5 -25.0) (angle 90.0) (layer F.Fab) (width 0.127))
+
+  (model "${AA_3DMODELS}/RaspberryPi_4B.step"
+    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))
+  )
 )

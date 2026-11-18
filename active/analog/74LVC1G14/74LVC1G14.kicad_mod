@@ -30,7 +30,7 @@
   (pad 3 smd rect (at -1 0.65 90) (size 0.4 1) (layers F.Cu F.Paste F.Mask))
   (pad 4 smd rect (at 1 0.65 90) (size 0.4 1) (layers F.Cu F.Paste F.Mask))
   (pad 5 smd rect (at 1 -0.65 90) (size 0.4 1) (layers F.Cu F.Paste F.Mask))
-  (model 74LVC1G14SE-7.stp
+  (model "${AA_3DMODELS}/74LVC1G14.step"
     (at (xyz 0 0 0))
     (scale (xyz 1 1 1))
     (rotate (xyz 0 0 0))

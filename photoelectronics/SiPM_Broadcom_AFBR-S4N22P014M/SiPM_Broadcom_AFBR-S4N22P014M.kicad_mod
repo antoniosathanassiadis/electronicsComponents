@@ -31,7 +31,7 @@
   (pad A2 smd circle (at 0.600 -0.6 90) (size 0.700 0.700) (layers F.Cu F.Paste F.Mask))
   (pad B1 smd circle (at -0.600 0.6 90) (size 0.700 0.700) (layers F.Cu F.Paste F.Mask))
   (pad B2 smd circle (at -0.600 -0.6 90) (size 0.700 0.700) (layers F.Cu F.Paste F.Mask))
-  (model AFBR-S4N22P014M.stp
+  (model "${AA_3DMODELS}/SiPM_Broadcom_AFBR-S4N22P014M.step"
     (at (xyz 0 0 0))
     (scale (xyz 1 1 1))
     (rotate (xyz 0 0 0))

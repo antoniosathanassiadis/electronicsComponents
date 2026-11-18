@@ -41,7 +41,7 @@
   (pad 14 smd rect (at -1.905 -2.825 0) (size 0.700 1.750) (layers F.Cu F.Paste F.Mask))
   (pad 15 smd rect (at -3.175 -2.825 0) (size 0.700 1.750) (layers F.Cu F.Paste F.Mask))
   (pad 16 smd rect (at -4.495 -2.825 0) (size 0.800 1.750) (layers F.Cu F.Paste F.Mask))
-  (model 74LVC595AD,118.stp
+  (model "${AA_3DMODELS}/74LVC595AD.step"
     (at (xyz -0.16653543382179 0.26377952004981 -0.16692912484717))
     (scale (xyz 1 1 1))
     (rotate (xyz -90 0 0))

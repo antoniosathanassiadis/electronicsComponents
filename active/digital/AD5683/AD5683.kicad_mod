@@ -35,7 +35,7 @@
   (pad 8 smd rect (at 2.225 0 90) (size 0.3 1.45) (layers F.Cu F.Paste F.Mask))
   (pad 9 smd rect (at 2.225 -0.5 90) (size 0.3 1.45) (layers F.Cu F.Paste F.Mask))
   (pad 10 smd rect (at 2.225 -1 90) (size 0.3 1.45) (layers F.Cu F.Paste F.Mask))
-  (model AD5683RBRMZ-RL7.stp
+  (model "${AA_3DMODELS}/AD5683.step"
     (at (xyz 0 0 0.020866140605896))
     (scale (xyz 1 1 1))
     (rotate (xyz 90 0 -90))

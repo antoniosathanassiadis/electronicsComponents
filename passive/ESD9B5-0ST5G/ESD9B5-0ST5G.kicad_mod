@@ -48,4 +48,8 @@
   (fp_line (start -0.4191 -0.3302) (end -0.4191 0.3302) (layer "F.Fab") (width 0.0254))
   (pad "1" smd rect (at -0.6096 0) (size 0.5334 0.3048) (layers "F.Cu" "F.Paste" "F.Mask"))
   (pad "2" smd rect (at 0.6096 0) (size 0.5334 0.3048) (layers "F.Cu" "F.Paste" "F.Mask"))
+
+  (model "${AA_3DMODELS}/ESD9B5-0ST5G.step"
+    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))
+  )
 )

@@ -25,7 +25,7 @@
   (fp_arc (start 0 1.65) (end 0.000 1.7) (angle -180) (layer F.SilkS) (width 0.1))
   (pad 1 smd rect (at 0.000 0.75 90) (size 0.800 0.800) (layers F.Cu F.Paste F.Mask))
   (pad 2 smd rect (at 0.000 -0.75 90) (size 0.800 0.800) (layers F.Cu F.Paste F.Mask))
-  (model SM0603UBWC.stp
+  (model "${AA_3DMODELS}/LED_Blue_Bivar_SM0603UBWC.step"
     (at (xyz 0 0 0.011811024091375))
     (scale (xyz 1 1 1))
     (rotate (xyz -180 -90 0))

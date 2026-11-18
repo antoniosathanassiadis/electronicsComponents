@@ -30,7 +30,7 @@
   (pad 7 smd rect (at 2.212 -0.325 90) (size 0.45 1.425) (layers F.Cu F.Paste F.Mask))
   (pad 8 smd rect (at 2.212 -0.975 90) (size 0.45 1.425) (layers F.Cu F.Paste F.Mask))
   (pad 9 smd rect (at 0 0 0) (size 1.68 1.88) (layers F.Cu F.Paste F.Mask))
-  (model LT3010EMS8E-5#PBF.stp
+  (model "${AA_3DMODELS}/LT3010-5.step"
     (at (xyz 0 0 0))
     (scale (xyz 1 1 1))
     (rotate (xyz 0 0 0))

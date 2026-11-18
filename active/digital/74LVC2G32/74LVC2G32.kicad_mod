@@ -33,7 +33,7 @@
   (pad 6 smd rect (at 1.575 0.25 90) (size 0.3 0.85) (layers F.Cu F.Paste F.Mask))
   (pad 7 smd rect (at 1.575 -0.25 90) (size 0.3 0.85) (layers F.Cu F.Paste F.Mask))
   (pad 8 smd rect (at 1.575 -0.75 90) (size 0.3 0.85) (layers F.Cu F.Paste F.Mask))
-  (model 74LVC2G32DC,125.stp
+  (model "${AA_3DMODELS}/74LVC2G32.step"
     (at (xyz 0.064960628982604 0.03818897750434 -0.032677164697272))
     (scale (xyz 1 1 1))
     (rotate (xyz -90 0 90))

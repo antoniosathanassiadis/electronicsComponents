@@ -32,7 +32,7 @@
   (pad 3 smd rect (at 1.010 1.01 90) (size 0.780 0.780) (layers F.Cu F.Paste F.Mask))
   (pad 4 smd rect (at 1.010 -1.01 90) (size 0.780 0.780) (layers F.Cu F.Paste F.Mask))
   (pad 5 smd rect (at -1.010 -1.01 90) (size 0.780 0.780) (layers F.Cu F.Paste F.Mask))
-  (model 73413-0040.stp
+  (model "${AA_3DMODELS}/Molex_SSMCX_1p37mm.step"
     (at (xyz -2.3232282803753 0 25.802756482222))
     (scale (xyz 1 1 1))
     (rotate (xyz -90 -90 0))

@@ -100,7 +100,7 @@
 		(uuid "d9d325a5-e036-4a16-ad40-9e28bdd49d0f")
 	)
 	(embedded_fonts no)
-	(model "${KICAD9_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_0805_2012Metric.step"
+	(model "${AA_3DMODELS}/C_0805.step"
 		(offset
 			(xyz 0 0 0)
 		)

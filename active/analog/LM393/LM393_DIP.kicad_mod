@@ -27,4 +27,8 @@
   (fp_line (start 4.785 5.045) (end -4.785 5.045) (layer F.CrtYd) (width 0.05))
   (fp_line (start 4.785 -5.045) (end 4.785 5.045) (layer F.CrtYd) (width 0.05))
   (fp_line (start -4.785 -5.045) (end -4.785 5.045) (layer F.CrtYd) (width 0.05))
+
+  (model "${AA_3DMODELS}/LM393_DIP.step"
+    (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0))
+  )
 )
