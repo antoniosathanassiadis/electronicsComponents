@@ -341,6 +341,12 @@ def _model_spans(text: str) -> list[tuple[int, int]]:
         i = j + 1
 
 
+# The name inside a .kicad_mod must match its file name: KiCad looks footprints
+# up by file name, but the Footprint Editor, "Update Footprints from Library"
+# and the footprint checker go by the internal one. Vendor exports carry their
+# IPC name there (BAT54.kicad_mod -> "SOT95P240X110-3N"), so the build renames it.
+FPNAME_RE = re.compile(r'^(\s*\((?:footprint|module)\s+)(?:"(?:[^"\\]|\\.)*"|[^\s()]+)')
+
 def link_model(fp: Path, part, text: str, warn: list[str]) -> str:
     own = next((m for m in part.models if m.stem == fp.stem), None)
     if own is None and len(part.models) == 1:
@@ -449,6 +455,9 @@ def main() -> int:
                 text = fp.read_text(encoding="utf-8", errors="replace")
 
                 text = link_model(fp, part, text, warn)
+                text = FPNAME_RE.sub(lambda m: f'{m.group(1)}"{fp.stem}"', text, count=1)
+                if FPNAME_RE.search(text) is None:
+                    warn.append(f"{fp.stem}: could not read the footprint name")
 
                 if not args.check:
                     (pretty / fp.name).write_text(text, encoding="utf-8")
