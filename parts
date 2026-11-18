@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# parts - the one command for this component library.   ./parts --help
+# All tooling lives in src/; this wrapper just runs it in the repo's pipenv.
+ROOT="$(cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" && pwd)"
+export PIPENV_PIPFILE="$ROOT/src/Pipfile" PIPENV_DOTENV_LOCATION="$ROOT/.env" PIPENV_VERBOSITY=-1
+STAMP="$ROOT/src/.installed"             # gitignored marker: packages are installed
+
+command -v pipenv >/dev/null 2>&1 || { echo "pipenv not found - install it: brew install pipenv" >&2; exit 1; }
+
+install() {
+    echo "Installing Python packages (once, or after the Pipfile changed) ..."
+    pipenv install && touch "$STAMP"
+}
+
+if [ "${1:-}" = "setup" ]; then
+    install && echo "ready - try: ./parts --help"
+    exit
+fi
+# first run, or Pipfile / Pipfile.lock changed since the last install
+if [ ! -f "$STAMP" ] || [ "$ROOT/src/Pipfile" -nt "$STAMP" ] ||
+   { [ -f "$ROOT/src/Pipfile.lock" ] && [ "$ROOT/src/Pipfile.lock" -nt "$STAMP" ]; }; then
+    install || exit 1
+fi
+exec pipenv run python "$ROOT/src/parts.py" "$@"

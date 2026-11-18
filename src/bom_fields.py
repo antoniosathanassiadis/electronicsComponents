@@ -5,14 +5,14 @@ list_of_components.csv (Device:R / Device:C, generic connectors, ...).
 
   template  collect all such placed parts of a project into generic_parts.csv,
             one row per (symbol, Value, Footprint); existing rows are kept
-  lookup    fill empty Farnell / Mouser cells from the MPN column
+  lookup    fill empty Mouser / Farnell / LCSC cells from the MPN column
             (uses distributor_lookup.py of the electronicsComponents repo)
   apply     write Manufacturer / MPN / Farnell / Mouser into the placed
             symbols of the schematics; in_bom=no excludes the group from the BOM
 
     python3 bom_fields.py template ~/proj/board.kicad_sch
     #  -> fill MPN (and in_bom=no for test points, holes, solder jumpers)
-    pipenv run python bom_fields.py lookup --repo ~/Libs/electronicsComponents
+    python3 ~/Libs/electronicsComponents/src/bom_fields.py lookup  (from the repo's pipenv)
     python3 bom_fields.py apply ~/proj/board.kicad_sch      # KiCad closed!
 
 Sub-sheets referenced by the root schematic are processed automatically.
@@ -21,7 +21,7 @@ Parts whose symbol already carries an MPN field (library parts) are skipped.
 import argparse, csv, os, re, sys, time
 from pathlib import Path
 
-FIELDS = ["Manufacturer", "MPN", "Farnell", "Mouser"]
+FIELDS = ["Manufacturer", "MPN", "Farnell", "Mouser", "LCSC"]
 COLS = ["lib_id", "Value", "Footprint", "qty", "refs", *FIELDS, "in_bom"]
 STR = r'"((?:[^"\\]|\\.)*)"'
 
@@ -127,14 +127,15 @@ def cmd_template(a):
     print(f"{len(groups)} group(s) -> {a.csv}; fill MPN, set in_bom=no for parts you don't order")
 
 def cmd_lookup(a):
-    sys.path.insert(0, str(Path(a.repo).expanduser()))
-    from distributor_lookup import mouser, farnell
-    keys = {"Mouser": os.environ.get("MOUSER_API_KEY"), "Farnell": os.environ.get("FARNELL_API_KEY")}
+    repo = Path(a.repo).expanduser()
+    sys.path[:0] = [str(repo / "src"), str(repo)]       # tooling moved to src/
+    from distributor_lookup import api_keys, farnell, jlc, mouser
+    keys = api_keys()
     rows = list(csv.DictReader(open(a.csv, encoding="utf-8")))
     for r in rows:
         mpn = (r.get("MPN") or "").strip()
         if not mpn: continue
-        for dist, fn, pause in (("Mouser", mouser, 2.1), ("Farnell", farnell, 0.6)):
+        for dist, fn, pause in (("Mouser", mouser, 2.1), ("Farnell", farnell, 0.6), ("LCSC", jlc, 0.5)):
             if not keys[dist] or r.get(dist): continue
             try:
                 pn, manf, alts = fn(mpn, keys[dist])

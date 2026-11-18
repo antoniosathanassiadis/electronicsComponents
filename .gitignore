@@ -4,3 +4,5 @@ Pipfile.lock
 **tests/
 *.bak
 __pycache__/
+.env
+src/.installed

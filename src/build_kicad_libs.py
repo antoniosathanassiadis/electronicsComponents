@@ -20,15 +20,16 @@ and writes the ordering fields (Manufacturer, MPN, Farnell, Mouser) from
 list_of_components.csv into every symbol as hidden properties.
 
 Usage:
-    python3 build_kicad_libs.py                 # build
-    python3 build_kicad_libs.py --upgrade       # normalise formats via kicad-cli first
-    python3 build_kicad_libs.py --check         # report only, write nothing
+    python3 src/build_kicad_libs.py                 # build
+    python3 src/build_kicad_libs.py --upgrade       # normalise formats via kicad-cli first
+    python3 src/build_kicad_libs.py --check         # report only, write nothing
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import os
 import re
 import shutil
 import subprocess
@@ -41,7 +42,8 @@ from pathlib import Path
 # --------------------------------------------------------------------------
 
 PREFIX = "AA"                      # library nickname prefix, sorts to top of the picker
-ROOT = Path(__file__).resolve().parent
+SRC = Path(__file__).resolve().parent           # tooling + parts tables
+ROOT = SRC.parent                               # repo root: component folders, build/
 BUILD = ROOT / "build"
 MODEL_VAR = f"${{{PREFIX}_3DMODELS}}"   # ${AA_3DMODELS}
 LIB_VAR = f"{PREFIX}_LIB"               # env var pointing at build/
@@ -61,8 +63,14 @@ MODEL_EXT = (".step", ".stp", ".wrl", ".igs")
 
 # Ordering data. list_of_components.csv is the single source of truth; its
 # columns of these names become hidden symbol properties of the same name.
-PARTS_CSV = ROOT / "list_of_components.csv"
-ORDER_FIELDS = ["Manufacturer", "MPN", "Farnell", "Mouser"]
+PARTS_CSV = SRC / "list_of_components.csv"
+ORDER_FIELDS = ["Manufacturer", "MPN", "Farnell", "Mouser", "LCSC"]
+# Default parts (R_10k_0603, C_100n_0603, ...): one row per orderable variant
+# of a stock KiCad symbol. The build turns them into the AA_defaults library,
+# each a derived symbol carrying Value, Footprint and all ordering fields.
+DEFAULTS_CSV = SRC / "default_parts.csv"
+DEFAULTS_CAT = "defaults"
+DEFAULT_COLUMNS = ["symbol", "base", "Value", "Footprint", *ORDER_FIELDS, "description"]
 # Names vendor exports (SamacSys, SnapEDA, Ultra Librarian) use for the same
 # data. load_list_of_components.py seeds the CSV from them; the build then
 # drops them, so each symbol carries exactly one consistent set of fields.
@@ -71,6 +79,7 @@ FIELD_ALIASES = {
     "MPN":          ["MPN", "Manufacturer_Part_Number", "MANUFACTURER_PART_NUMBER", "MP", "MFR_PN"],
     "Farnell":      ["Farnell", "Farnell Part Number"],
     "Mouser":       ["Mouser", "Mouser Part Number"],
+    "LCSC":         ["LCSC", "LCSC Part", "LCSC Part #", "LCSC_Part", "JLCPCB Part #", "JLC"],
 }
 DROP_FIELDS = ({a for names in FIELD_ALIASES.values() for a in names} - set(ORDER_FIELDS)) | {
     "Mouser Price/Stock", "Mouser Testing Part Number", "Mouser Testing Price/Stock",
@@ -161,20 +170,43 @@ def _q(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+def read_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    """(fieldnames, rows); empty if the file does not exist."""
+    if not path.exists():
+        return [], []
+    with path.open(newline="", encoding="utf-8") as f:
+        r = csv.DictReader(f)
+        return list(r.fieldnames or []), list(r)
+
+
+def write_csv(path: Path, fields: list[str], rows: list[dict[str, str]]) -> None:
+    """Atomic write, LF line endings, unknown keys dropped, missing ones empty."""
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore", restval="",
+                           lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
 def load_parts_csv() -> dict[str, dict[str, str]]:
     """symbol name -> CSV row; empty if the CSV does not exist yet."""
-    if not PARTS_CSV.exists():
-        return {}
-    with PARTS_CSV.open(newline="", encoding="utf-8") as f:
-        return {r["symbol"].strip(): r for r in csv.DictReader(f)
-                if (r.get("symbol") or "").strip()}
+    return {r["symbol"].strip(): r for r in read_csv(PARTS_CSV)[1]
+            if (r.get("symbol") or "").strip()}
 
 
 def apply_order_fields(block: str, row: dict[str, str]) -> tuple[str, bool]:
     """Write ORDER_FIELDS from a CSV row into a symbol block, drop vendor
-    duplicates. Existing fields keep their position/style, only the value
-    changes; missing ones are appended hidden after the last property.
-    An empty CSV cell leaves the symbol untouched for that field."""
+    duplicates. An empty CSV cell leaves the symbol untouched for that field."""
+    return set_props(block, {f: row.get(f) or "" for f in ORDER_FIELDS}, DROP_FIELDS)
+
+
+def set_props(block: str, values: dict[str, str],
+              drop: set[str] = frozenset()) -> tuple[str, bool]:
+    """Set property values in a symbol block. Existing properties keep their
+    position/style, only the value changes; missing ones are appended hidden
+    after the last property. Empty values are skipped; `drop` names are removed."""
     props: dict[str, re.Match] = {}
     last = None
     for a, b in child_spans(block):
@@ -185,13 +217,13 @@ def apply_order_fields(block: str, row: dict[str, str]) -> tuple[str, bool]:
     if last is None:
         return block, False
     edits: list[tuple[int, int, str]] = []
-    for name in DROP_FIELDS & props.keys():
+    for name in set(drop) & props.keys():
         a, b, _ = props[name]
         ws = len(block[:a]) - len(block[:a].rstrip())
         edits.append((a - ws, b, ""))
     inserts = []
-    for name in ORDER_FIELDS:
-        val = _q((row.get(name) or "").strip())
+    for name, raw in values.items():
+        val = _q((raw or "").strip())
         if not val:
             continue
         if name in props:
@@ -199,13 +231,149 @@ def apply_order_fields(block: str, row: dict[str, str]) -> tuple[str, bool]:
             if m.group(2) != val:
                 edits.append((m.start(2), m.end(2), val))
         else:
-            inserts.append(f'\n    (property "{name}" "{val}" (at 0 0 0)\n'
-                           f'      (effects (font (size 1.27 1.27)) (hide yes))\n    )')
+            inserts.append("\n    " + _hidden_property(block, props, name, val))
     if inserts:
         edits.append((last, last, "".join(inserts)))
     for a, b, new in sorted(edits, key=lambda e: e[0], reverse=True):
         block = block[:a] + new + block[b:]
     return block, bool(edits)
+
+
+# --------------------------------------------------------------------------
+# default parts: derived symbols on top of KiCad's stock symbols
+# --------------------------------------------------------------------------
+
+def stock_symbol_dirs() -> list[Path]:
+    """Where KiCad keeps its own symbol libraries on this machine."""
+    cands = [os.environ.get(f"KICAD{v}_SYMBOL_DIR", "") for v in (10, 9, 8)]
+    cli = shutil.which("kicad-cli")
+    if cli:                                          # .../KiCad.app/Contents/MacOS/kicad-cli
+        base = Path(cli).resolve().parent
+        cands += [str(base.parent / "SharedSupport" / "symbols"),       # macOS
+                  str(base.parent / "share" / "kicad" / "symbols")]     # Linux / Windows
+    cands += ["/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols",
+              "/usr/share/kicad/symbols", "/usr/local/share/kicad/symbols",
+              "/snap/kicad/current/usr/share/kicad/symbols",
+              "/var/lib/flatpak/app/org.kicad.KiCad/current/active/files/share/kicad/symbols"]
+    return [Path(c) for c in cands if c and Path(c).is_dir()]
+
+
+def load_stock_symbol(lib: str, name: str) -> tuple[list[str], str] | None:
+    """Blocks for `name` from stock library `lib` (parents first, for derived
+    stock symbols) and the library's file-format version."""
+    for d in stock_symbol_dirs():
+        path = d / f"{lib}.kicad_sym"
+        if path.is_dir():                            # one-file-per-symbol layout
+            files = [path / f"{name}.kicad_sym"]
+        elif path.is_file():
+            files = [path]
+        else:
+            continue
+        text = "".join(f.read_text(encoding="utf-8") for f in files if f.exists())
+        if not text:
+            continue
+        version = (re.search(r"\(version\s+(\d+)\)", text) or [None, "20241209"])[1]
+        by_name = {symbol_name(b): b for b in top_level_blocks(text)
+                   if b.lstrip().startswith("(symbol")}
+        if path.is_dir() and name in by_name:        # parents live in their own files
+            m = re.search(r'\(extends\s+"((?:[^"\\]|\\.)*)"', by_name[name])
+            if m and m.group(1) not in by_name:
+                parent = load_stock_symbol(lib, m.group(1))
+                if parent:
+                    by_name.update({symbol_name(b): b for b in parent[0]})
+        chain, cur = [], name
+        while cur in by_name:
+            chain.insert(0, by_name[cur])
+            m = re.search(r'\(extends\s+"((?:[^"\\]|\\.)*)"', by_name[cur])
+            cur = m.group(1) if m else None
+        if chain:
+            return chain, version
+    return None
+
+
+KEEP_IN_DERIVED = ("(property", "(in_bom", "(on_board", "(exclude_from_sim", "(in_pos_files")
+
+
+def derived_symbol(base_block: str, base_name: str, row: dict[str, str],
+                   footprint: str) -> str:
+    """A symbol that extends `base_name`, with the row's values filled in."""
+    kids = [base_block[a:b] for a, b in child_spans(base_block)
+            if base_block[a:b].lstrip().startswith(KEEP_IN_DERIVED)]
+    blk = (f'(symbol "{_q(row["symbol"])}"\n  (extends "{_q(base_name)}")\n  '
+           + "\n  ".join(kids) + "\n)")
+    descr = (row.get("description") or "").strip() or \
+        " ".join(x for x in (row.get("Value"), row.get("Manufacturer"), row.get("MPN")) if x)
+    blk, _ = set_props(blk, {"Value": row.get("Value", ""), "Footprint": footprint,
+                             "Description": descr})
+    blk, _ = apply_order_fields(blk, row)
+    return blk
+
+
+def build_defaults(fp_index: dict[str, str], warn: list[str], write: bool) -> int:
+    """default_parts.csv -> build/AA_defaults.kicad_sym. Returns symbol count."""
+    _, rows = read_csv(DEFAULTS_CSV)
+    rows = [r for r in rows if (r.get("symbol") or "").strip()]
+    if not rows:
+        return 0
+    bases: dict[str, list[str]] = {}       # base name -> block chain
+    version, blocks, seen = "20241209", [], set()
+    for r in rows:
+        name = r["symbol"].strip()
+        if name in seen:
+            warn.append(f"{DEFAULTS_CSV.name}: duplicate symbol {name}")
+            continue
+        seen.add(name)
+        lib, _, base = (r.get("base") or "").strip().rpartition(":")
+        lib = lib or "Device"
+        if not base:
+            warn.append(f"{DEFAULTS_CSV.name}: {name} has no base symbol")
+            continue
+        if base not in bases:
+            found = load_stock_symbol(lib, base)
+            bases[base] = found[0] if found else []
+            if found:
+                version = found[1]
+            else:
+                where = ", ".join(str(d) for d in stock_symbol_dirs()) or \
+                    "no KiCad symbol folder found - set KICAD10_SYMBOL_DIR"
+                warn.append(f"{DEFAULTS_CSV.name}: stock symbol {lib}:{base} not found "
+                            f"({where}); its default parts are skipped")
+        if not bases[base]:
+            continue
+        fp = (r.get("Footprint") or "").strip()
+        if fp and ":" not in fp:
+            if fp in fp_index:
+                fp = f"{fp_index[fp]}:{fp}"
+            else:
+                warn.append(f"{DEFAULTS_CSV.name}: {name}: footprint {fp} not in the AA_ libraries")
+        if not (r.get("MPN") or "").strip():
+            warn.append(f"{DEFAULTS_CSV.name}: {name} has no MPN")
+        blocks.append(derived_symbol(bases[base][-1], base, r, fp))
+    if not blocks:
+        return 0
+    stock = [b for chain in bases.values() for b in chain if chain]
+    stock = list(dict.fromkeys(stock))               # dedupe, keep parent-first order
+    if write:
+        body = "\n".join("  " + b.replace("\n", "\n  ") for b in stock + blocks)
+        (BUILD / f"{PREFIX}_{DEFAULTS_CAT}.kicad_sym").write_text(
+            f'(kicad_symbol_lib (version {version}) (generator "build_kicad_libs")\n{body}\n)\n',
+            encoding="utf-8")
+    return len(blocks)
+
+
+def _hidden_property(block: str, props: dict, name: str, val: str) -> str:
+    """A new hidden property in the same file-format flavour as the block's own
+    hidden fields (KiCad 9+ writes (hide yes) on the property, older versions
+    inside effects), cloned from Datasheet/Description/Footprint if possible."""
+    for tmpl_name in ("Datasheet", "Description", "Footprint"):
+        if tmpl_name in props:
+            a, b, _ = props[tmpl_name]
+            tmpl = block[a:b]
+            if re.search(r"\(hide(\s+yes)?\)|\bhide\b", tmpl):
+                new = PROP_RE.sub(lambda m: f'(property "{name}" "{val}"', tmpl, count=1)
+                return re.sub(r"\s*\(id \d+\)", "", new)
+    return (f'(property "{name}" "{val}" (at 0 0 0)\n'
+            f'      (effects (font (size 1.27 1.27)) (hide yes))\n    )')
 
 
 def _match_paren(text: str, i: int) -> int:
@@ -539,13 +707,14 @@ def main() -> int:
     if no_mpn:
         warn.append(f"{len(no_mpn)} symbol(s) without MPN in {PARTS_CSV.name} "
                     f"(run load_list_of_components.py, then fill): {', '.join(sorted(no_mpn))}")
+    stats["defaults"] = build_defaults(fp_index, warn, write=not args.check)
     for orphan in sorted(set(order_rows) - all_syms):
         warn.append(f"{PARTS_CSV.name}: row '{orphan}' matches no symbol (renamed?)")
 
     # ---- library tables --------------------------------------------------
     if not args.check:
         syms, fps = [], []
-        for cat in CATEGORIES:
+        for cat in CATEGORIES + [DEFAULTS_CAT]:
             nick = f"{PREFIX}_{cat}"
             if (BUILD / f"{nick}.kicad_sym").exists():
                 syms.append(f'  (lib (name "{nick}")(type "KiCad")'
@@ -565,7 +734,8 @@ def main() -> int:
           f"{stats['model']} 3D models -> {BUILD}")
     print(f"{stats['linked']} symbol->footprint links repaired, "
           f"{stats['kept']} hand-set defaults kept, "
-          f"{stats['fields']} symbol(s) got ordering fields")
+          f"{stats['fields']} symbol(s) got ordering fields, "
+          f"{stats.get('defaults', 0)} default part(s)")
     n = stats.get("models_fixed", 0)
     if n:
         print(f"{n} footprint(s) needed a model reference - "

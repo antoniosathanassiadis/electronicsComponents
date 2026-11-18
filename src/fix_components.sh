@@ -2,8 +2,8 @@
 #
 # Repair the source tree that build_kicad_libs.py reports on.
 #
-#   ./fix_components.sh            dry run, prints every change it would make
-#   ./fix_components.sh --apply    actually write
+#   src/fix_components.sh            dry run, prints every change it would make
+#   src/fix_components.sh --apply    actually write
 #
 # Portable to macOS: works under bash 3.2, no `sed -i`, no bare `mktemp`,
 # no GNU-only find predicates. Idempotent - running it twice is a no-op.
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 PREFIX="${PREFIX:-AA}"          # must match PREFIX in build_kicad_libs.py
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # this script lives in src/
 MODEL_VAR="\${${PREFIX}_3DMODELS}"
 KICAD_VAR='${KICAD9_3DMODEL_DIR}'
 TMPDIR_="${TMPDIR:-/tmp}"
@@ -277,7 +277,7 @@ while IFS= read -r f; do remove "$f"; done < <(
 # 6. .gitignore
 # --------------------------------------------------------------------------
 echo "== .gitignore =="
-for pat in '.DS_Store' '*.bak' 'build/' \
+for pat in '.DS_Store' '*.bak' 'build/' '.env' '*.csv.tmp' 'src/.installed' \
            '0collection_symbols/' '0collection_footprints/' '0collection_models/'; do
     if ! grep -qxF "$pat" .gitignore 2>/dev/null; then
         note "gitignore += $pat"
@@ -290,7 +290,7 @@ echo
 CHANGED="$(cat "$COUNT_FILE")"
 if [ "$APPLY" = 1 ]; then
     echo "$CHANGED change(s) applied."
-    echo "Next: python3 build_kicad_libs.py --check"
+    echo "Next: ./parts update --no-lookup"
 else
     echo "$CHANGED change(s) pending. Re-run with --apply to write them."
 fi

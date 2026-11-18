@@ -6,140 +6,218 @@ KiCad libraries by a build script.
 
 ---
 
-## Quick start: add a new component and use it in KiCad
+## How-to
 
-You do not need to know how the scripts work to do this. Follow the steps in
-order; each one says what you should see.
+All work goes through one command, `./parts`, run in the repo folder.
+`./parts --help` lists everything.
 
-### Before the first time (once per computer)
+**Once per computer**
 
-Do the [first-time setup](#first-time-setup) below: clone the repo, run the
-build once, set the two path variables in KiCad and register the libraries.
-After that, KiCad shows six libraries starting with `AA_` at the top of its
-symbol and footprint lists.
+```bash
+git clone <repo-url> ~/Libs/electronicsComponents && cd ~/Libs/electronicsComponents
+chmod +x parts && ./parts setup             # Python packages
+./parts update --no-lookup                  # first build
+```
 
-### Step 1 – Download the part
+Put your API keys into a file `.env` in the repo folder (it is gitignored):
 
-Most manufacturers and distributors offer free KiCad downloads (SamacSys /
-Component Search Engine, Ultra Librarian, SnapEDA, or the "ECAD model" link on
-Mouser / Farnell). Download the **KiCad** version. You need:
+```
+MOUSER_API_KEY=your-mouser-key
+FARNELL_API_KEY=your-farnell-key
+```
 
-| File | What it is |
+Then register the libraries in KiCad once: see [First-time setup](#first-time-setup),
+steps 2–3.
+
+**Find a part**
+
+```bash
+./parts search 3.3V LDO SOT-23 --in-stock   # Mouser, Farnell and LCSC in one table
+./parts list opamp                          # what the library already has
+./parts info TL071H                         # one part in detail, with live stock
+```
+
+**Add a part**
+
+```bash
+./parts add OPA197IDGKR --to active/analog --name OPA197
+```
+
+Folder, symbol, footprint, 3D model (from LCSC when it has the part),
+datasheet, order codes and the build in one step. If LCSC lacks the part, the
+command prints download links: unzip the KiCad files into the new folder and
+run the same command again. **Then compare pin numbers and pin 1 with the
+datasheet.**
+
+**Add a resistor or capacitor**
+
+```bash
+./parts default C 100n 0603                 # pick from the list, basic parts first
+./parts default --starter                   # common R and C values in one go
+```
+
+They appear in KiCad in the `AA_defaults` library (`A`, type `100n`, place).
+
+**Before ordering**
+
+```bash
+./parts stock --qty 50                      # who can ship 50 of each part today
+```
+
+**Keep it current and share it**
+
+```bash
+./parts update                              # order codes, stock, rebuild
+git add -A && git commit -m "add OPA197" && git push
+```
+
+In KiCad: **Preferences → Manage Symbol Libraries → OK** (or restart) to load
+the rebuilt libraries. Schematics that already use a changed part pick it up
+with **Tools → Update Symbols from Library**.
+
+---
+
+## Repository layout
+
+```
+parts                 the one command you use  (./parts --help)
+readme.md
+active/  passive/  connectors/  photoelectronics/  mechanics/  devices/  cables/
+                      one folder per part: symbol, footprint, 3D model, datasheet
+src/                  tooling and the parts tables
+    list_of_components.csv   ordering data of every library part
+    default_parts.csv        default parts (R_10k_0603, ...)
+    parts.py, build_kicad_libs.py, ...   the scripts behind ./parts
+    Pipfile, Pipfile.lock
+build/                generated KiCad libraries (gitignored, never edit)
+.env                  your API keys (gitignored, never commit)
+```
+
+`./parts edit` opens `src/list_of_components.csv` in your spreadsheet app,
+`./parts edit defaults` opens `src/default_parts.csv`.
+
+---
+
+## The `parts` command in detail
+
+`./parts --help` shows this list.
+
+| You want to … | Run |
 | --- | --- |
-| `*.kicad_sym` | the symbol (what you place in the schematic) |
-| `*.kicad_mod` | the footprint (the copper pads on the board) |
-| `*.step` or `*.stp` | the 3D model (optional, but nice for the 3D view) |
-| datasheet PDF | from the manufacturer's website |
+| find a part online (Mouser, Farnell, JLCPCB/LCSC in one table) | `./parts search opa197` |
+| see what the library already has | `./parts list` or `./parts list opamp` |
+| everything about one part, with live stock | `./parts info TL071H` |
+| add a new part | `./parts add OPA197IDGKR --to active/analog --name OPA197` |
+| add a ready-to-place resistor/capacitor | `./parts default R 10k 0603` |
+| stock check for a production run | `./parts stock --qty 50` |
+| refresh everything and rebuild the libraries | `./parts update` |
+| edit the parts tables by hand | `./parts edit` · `./parts edit defaults` |
 
-Older downloads may contain `.lib`, `.dcm` or `.mod` files instead – those are
-the old KiCad format; `fix_components.sh` deletes them, you only need the
-`.kicad_*` ones.
+### Find a part
 
-### Step 2 – Put the files into a new folder
-
-Pick the category the part belongs to and create a folder named after the part
-(no spaces). Rename the files so they all carry the same name as the folder:
-
-```
-active/        ICs (op-amps, logic, regulators, microcontrollers, ...)
-passive/       resistors, capacitors, diodes, transistors, protection
-connectors/    connectors and headers
-photoelectronics/  LEDs, SiPMs, photodiodes
-mechanics/     switches, housings, fans
-devices/       complete modules (Raspberry Pi, measurement devices)
+```bash
+./parts search 3.3V LDO SOT-23 --in-stock
+./parts search 100nF 0603 --only lcsc --basic     # JLCPCB basic/preferred parts
+./parts search opa197 -n 3 --only mouser,farnell
 ```
 
-Example for an op-amp `LMV321`:
+One table per source with MPN, manufacturer, stock, price and order code.
+Parts already in the library are marked `in library: <symbol>`. LCSC rows show
+the JLCPCB tier: `basic` or `preferred` (no assembly setup fee).
 
+Limitation: the LCSC text search only returns parts with known stock, and many
+basic parts have none listed (shown as `?` elsewhere). For resistors and
+capacitors use `./parts default`, which searches JLCPCB's R/C tables directly.
+
+### Add a part
+
+```bash
+./parts add OPA197IDGKR --to active/analog --name OPA197
 ```
-active/analog/LMV321/
-    LMV321.kicad_sym
-    LMV321.kicad_mod
-    LMV321.step
-    LMV321.pdf
-```
 
-The one rule that matters: **the 3D model must have the same name as the
-footprint file** (`LMV321.kicad_mod` ↔ `LMV321.step`). The names written
-*inside* the files do not matter – the build fixes them.
+This does, in one go:
 
-### Step 3 – Check the pinout (important!)
+1. creates `active/analog/OPA197/`,
+2. looks the MPN up at Mouser, Farnell and LCSC (manufacturer, description,
+   order codes),
+3. **if LCSC has the part**, downloads symbol, footprint and 3D model from
+   LCSC/EasyEDA (via `easyeda2kicad`),
+4. renames everything to the folder name (`OPA197.kicad_sym` with symbol
+   `OPA197`, `OPA197.kicad_mod`, `OPA197.step`),
+5. downloads the datasheet when the distributor allows it,
+6. adds the row to `src/list_of_components.csv`,
+7. builds the libraries.
 
-Vendor downloads are not always right. Open the symbol file in KiCad's symbol
-editor *or* just compare in the datasheet:
+If LCSC does not have the part, the command stops after step 2 and prints
+links (SamacSys, SnapEDA, Ultra Librarian, the Mouser page). Download the
+**KiCad** files, unzip them into the folder it created – file names do not
+matter – and run the same command again.
 
-- every pin **number** in the symbol matches the datasheet pin number,
+Without `--to` it asks for the folder. `--no-ecad` skips the LCSC download if
+you prefer the manufacturer's files.
+
+**Check the part before you use it** – vendor and EasyEDA files are not always
+right. Two parts in this library already had swapped pins (`BAT54`,
+`BCP56-6`):
+
+- every pin **number** in the symbol matches the datasheet,
 - pin 1 of the footprint is where the datasheet says it is,
 - diodes and transistors: anode/cathode and B/C/E are on the right numbers.
 
-Two parts in this library already had swapped pins (`BAT54`, `BCP56-6`), so
-this check is worth the two minutes.
+Then reload in KiCad (**Preferences → Manage Symbol Libraries → OK**, or
+restart) and commit: `git add -A && git commit -m "add OPA197"`.
 
-### Step 4 – Clean up and build
+### Default parts (resistors, capacitors, …)
 
-Open a terminal in the repo folder and run:
-
-```bash
-cd ~/Libs/electronicsComponents
-export PATH="/Applications/KiCad/KiCad.app/Contents/MacOS:$PATH"   # macOS
-
-git add -A && git commit -m "add LMV321"      # fix_components needs a clean tree
-
-./fix_components.sh             # dry run – shows what it would change
-./fix_components.sh --apply     # actually change it
-python3 load_list_of_components.py          # adds the part to list_of_components.csv
-python3 build_kicad_libs.py --upgrade --fix-models
-```
-
-Or simply run `./update_all.sh`, which does all of this plus the ordering-data
-lookup (see [step 6](#step-6--add-ordering-data-optional-but-recommended)).
-
-At the end the build prints a summary and a list of things that **need
-attention**. Read it: it tells you, for example, if the 3D model could not be
-matched or the part has no MPN yet. See [3D models](#3d-models) for what each
-message means.
-
-### Step 5 – Make it visible in KiCad
-
-KiCad keeps the old libraries in memory. Either restart KiCad, or open
-**Preferences → Manage Symbol Libraries → OK** (and the same for footprint
-libraries).
-
-Check it:
-
-1. Open a schematic, press `A` (add symbol) and type the part name. It should
-   appear in one of the `AA_…` libraries.
-2. Place it and press `E`: the **Footprint** field should already say
-   something like `AA_active:LMV321`.
-3. In the PCB editor, after **Update PCB from Schematic** (F8), press `Alt+3`
-   for the 3D view: the model should sit on the footprint.
-
-If the 3D model is rotated or floats next to the pads, see
-[Fixing a 3D model position](#fixing-a-3d-model-position).
-
-### Step 6 – Add ordering data (optional, but recommended)
-
-Open `list_of_components.csv` (Excel, Numbers or a text editor). Your new part
-has a row. Fill in the **MPN** column with the full orderable part number from
-the datasheet or distributor (including package and reel suffix, e.g.
-`LMV321IDBVR`). Then:
+Default parts are complete, orderable variants of KiCad's stock symbols:
+`R_10k_0603` is a `Device:R` with Value `10k`, footprint `AA_passive:R_0603`
+and MPN, Mouser, Farnell and LCSC already filled in. They live in the
+**`AA_defaults`** library – press `A` in the schematic, type `10k` and place it.
 
 ```bash
-export MOUSER_API_KEY=...  FARNELL_API_KEY=...
-pipenv run python distributor_lookup.py LMV321       # fills Farnell / Mouser
-python3 build_kicad_libs.py --upgrade
+./parts default --starter          # once: common R (0603) and C (0603/0805) values
+./parts default R 4k7 0603         # one more value
+./parts default C 100n 0603        # shows LCSC candidates to pick from
+./parts default C 10u 0805 --mpn GRM21BR61E106KA73L   # a specific part
 ```
 
-From now on every new placement of the part carries Manufacturer, MPN, Farnell
-and Mouser fields, which end up in the BOM.
+Without `--mpn`, the command lists LCSC parts with exactly that value and
+package – **JLCPCB basic parts first, then preferred, then by stock** – and you
+pick one. Values are written the usual way: `4k7`, `10R`, `0R`, `1M`, `100p`,
+`100n`, `10u`. Running it again for the same value replaces the earlier pick.
 
-### Step 7 – Commit
+The starter set picks automatically: review it with `./parts edit defaults`,
+especially voltage rating and dielectric of the capacitors.
+
+Supported types: `R`, `C`, `L`, `LED`, `D`; anything else with
+`--base Lib:Symbol --footprint Lib:Footprint`.
+
+### Keep everything current
 
 ```bash
-git add -A && git commit -m "add LMV321" && git push
+./parts update                # sync, order codes, stock, build
+./parts update --qty 50       # stock checked for 50 pieces per part
+./parts update --no-lookup    # offline: sync + build only
 ```
 
-That's it. The rest of this file explains the details.
+### API keys (once per computer)
+
+Put them in a file `.env` in the repo folder – it is in `.gitignore`, never
+commit it:
+
+```
+MOUSER_API_KEY=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+FARNELL_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxx
+```
+
+Keys: [Mouser Search API](https://www.mouser.de/api-search/),
+[element14 / Farnell](https://partner.element14.com). JLCPCB/LCSC needs none
+(it uses the free [jlcsearch](https://jlcsearch.tscircuit.com) service).
+Without keys, `parts` still works with LCSC only.
+
+`./parts` installs the Python packages by itself on the first run and after
+the Pipfile changes; `./parts setup` does the same explicitly. If the shell
+says `permission denied`, run `chmod +x parts` (downloads lose that flag).
 
 ---
 
@@ -149,7 +227,8 @@ That's it. The rest of this file explains the details.
 | --- | --- | --- |
 | a symbol or footprint | the file in its **source folder** | anything in `build/` |
 | a 3D model position | the `(model …)` block in the **source** `.kicad_mod` | the Footprint Editor copy |
-| ordering data | `list_of_components.csv` | the symbol fields |
+| ordering data of a library part | `src/list_of_components.csv` (or `./parts add`) | the symbol fields |
+| a default part (R, C, …) | `src/default_parts.csv` (or `./parts default`) | `build/AA_defaults.kicad_sym` |
 
 KiCad's Symbol and Footprint Editors open the generated copies in `build/`.
 Changes saved there are **overwritten by the next build**.
@@ -170,7 +249,8 @@ cd ~/Libs/electronicsComponents
 export PATH="/Applications/KiCad/KiCad.app/Contents/MacOS:$PATH"   # macOS
 # export PATH="/usr/lib/kicad/bin:$PATH"                           # Linux
 
-python3 build_kicad_libs.py --upgrade
+./parts setup                   # Python packages incl. easyeda2kicad (once)
+./parts update --no-lookup      # first build, no API calls needed
 ```
 
 Put the `export PATH=…` line into `~/.zshrc` (macOS) or `~/.bashrc` (Linux)
@@ -220,11 +300,11 @@ yours are otherwise empty, copy the generated files over wholesale.
 
 ### 4. Verify
 
-Restart KiCad and open the Symbol Editor. Six libraries should appear at the
+Restart KiCad and open the Symbol Editor. Seven libraries should appear at the
 top of the list:
 
 `AA_active` · `AA_passive` · `AA_connectors` · `AA_photoelectronics` ·
-`AA_mechanics` · `AA_devices`
+`AA_mechanics` · `AA_devices` · `AA_defaults`
 
 Place a `TL071H` in a schematic and check that its Footprint field is already
 `AA_active:TL071H`. Open the 3D viewer on a board containing it to confirm the
@@ -263,7 +343,7 @@ A rebuild alone does not change them.
   automatically. With several, the symbol is linked only when a footprint's
   name matches the symbol's; otherwise set the Footprint property yourself and
   the build leaves it alone.
-- Name the symbol after the part, not the order code. `fix_components.sh` has a
+- Name the symbol after the part, not the order code. `src/fix_components.sh` has a
   `RENAMES` table for the ones already in the repo; add an entry there when a
   vendor download brings in another.
 
@@ -275,17 +355,20 @@ Before drawing something from scratch, check whether KiCad already ships it —
 
 ## The scripts
 
+You normally only use `./parts`; everything below lives in `src/` and is what it calls.
+
 | Script | Purpose |
 | --- | --- |
-| `update_all.sh` | runs everything below in order (see `./update_all.sh --help`) |
-| `fix_components.sh` | repairs the source tree (dry run, `--apply` writes) |
-| `load_list_of_components.py` | keeps `list_of_components.csv` in sync with the symbols |
-| `distributor_lookup.py` | fills Farnell / Mouser order codes from the MPN |
-| `stock_report.py` | stock, lead time, price and alternatives → `build/stock_report.csv` |
-| `build_kicad_libs.py` | generates `build/` – the libraries KiCad uses |
-| `bom_fields.py` | ordering data for generic parts in a project (see [BOM](#bom-for-a-project)) |
+| `parts` / `parts.py` | the everyday command (search, list, info, add, default, stock, update) |
+| `src/update_all.sh` | `./parts update`: runs everything below in order |
+| `src/fix_components.sh` | repairs the source tree (dry run, `--apply` writes) |
+| `src/load_list_of_components.py` | keeps `src/list_of_components.csv` in sync with the symbols |
+| `src/distributor_lookup.py` | Mouser / Farnell / LCSC access; fills order codes from the MPN |
+| `src/stock_report.py` | stock, lead time, price and alternatives → `build/stock_report.csv` |
+| `src/build_kicad_libs.py` | generates `build/` – the libraries KiCad uses |
+| `src/bom_fields.py` | ordering data for generic parts in a project (see [BOM](#bom-for-a-project)) |
 
-### `fix_components.sh`
+### `src/fix_components.sh`
 
 Repairs the source tree. Dry run by default, `--apply` to write; refuses to run
 on a dirty git tree. Idempotent.
@@ -299,7 +382,7 @@ on a dirty git tree. Idempotent.
 - deletes legacy `.lib` / `.dcm` / `.mod` / `.bak` / `.DS_Store` and the symbol
   files that duplicate libraries shipped with KiCad
 
-### `build_kicad_libs.py`
+### `src/build_kicad_libs.py`
 
 Generates `build/` — merged symbol libraries, `.pretty` footprint directories,
 a shared `AA.3dshapes/`, and ready-to-paste library tables. On every run it
@@ -308,9 +391,9 @@ links every footprint to its 3D model and writes the ordering fields into the
 symbols.
 
 ```bash
-python3 build_kicad_libs.py --check                    # report only, writes nothing
-python3 build_kicad_libs.py --upgrade                  # normalise formats, then build
-python3 build_kicad_libs.py --upgrade --fix-models     # also store model references in the sources
+python3 src/build_kicad_libs.py --check                    # report only, writes nothing
+python3 src/build_kicad_libs.py --upgrade                  # normalise formats, then build
+python3 src/build_kicad_libs.py --upgrade --fix-models     # also store model references in the sources
 ```
 
 Without `--fix-models` the script never writes outside `build/`. With it, the
@@ -386,40 +469,36 @@ grep "(model" build/AA_active.pretty/74LVC595AD.kicad_mod
 
 ---
 
-## Ordering data (Manufacturer, MPN, Farnell, Mouser)
+## Ordering data (Manufacturer, MPN, Farnell, Mouser, LCSC)
 
-`list_of_components.csv` holds one row per symbol and is the **only** place
-ordering data is edited. On every build, `build_kicad_libs.py` writes its
-`Manufacturer`, `MPN`, `Farnell` and `Mouser` columns into the matching symbol
-as hidden fields of the same names. Vendor-export duplicates of the same data
-(`Manufacturer_Name`, `Manufacturer_Part_Number`, `Mouser Part Number`,
-`Mouser Price/Stock`, …) are dropped from the build output so every symbol
-carries exactly one consistent set.
+Two tables hold every orderable part – edit them in Excel, Numbers or a text
+editor, or let `./parts add` / `./parts default` fill them:
 
-```bash
-python3 load_list_of_components.py          # add new symbols, seed empty cells
-#   -> edit the MPN column (full orderable MPN incl. package/reel suffix)
-export MOUSER_API_KEY=...  FARNELL_API_KEY=...
-pipenv run python distributor_lookup.py     # fill empty Farnell/Mouser cells
-python3 build_kicad_libs.py --upgrade
-```
+| File | One row per | Columns you maintain |
+| --- | --- | --- |
+| `src/list_of_components.csv` | symbol in the source folders | `MPN` (the rest is looked up) |
+| `src/default_parts.csv` | default part (`R_10k_0603`, …) | `symbol`, `base`, `Value`, `Footprint`, `MPN` |
 
-- `load_list_of_components.py` never overwrites a value. It seeds empty cells
-  from the fields vendor exports already carry and keeps rows of renamed
-  symbols (reported as orphans) so their data can be moved over.
-- `distributor_lookup.py` accepts only exact MPN matches. Several matches
-  (usually cut tape vs. reel) are reported for a manual check. Pass symbol
-  names to query only those, `--overwrite` to re-query filled cells. API keys:
-  [Mouser Search API](https://www.mouser.de/api-search/),
-  [element14 / Farnell](https://partner.element14.com).
-- "not found at Farnell" often means Farnell stocks a different packing or
-  grade variant (e.g. `TPS70933DBVR` instead of `TPS70933QDBVRQ1`). Search the
-  family name on de.farnell.com and enter the order code by hand.
-- A **timeout** from `api.element14.com` is a server problem, not a missing
-  part – just run the lookup again later.
-- An empty CSV cell leaves that field of the symbol untouched.
-- API keys can live in a `.env` file (keep it in `.gitignore`);
-  `update_all.sh` reads it.
+On every build the columns `Manufacturer`, `MPN`, `Farnell`, `Mouser` and
+`LCSC` become hidden fields of the same names in the symbols. `LCSC` is the
+field name the JLCPCB fabrication plugin and JLCPCB's BOM upload expect.
+Vendor duplicates of the same data (`Manufacturer_Part_Number`,
+`Mouser Part Number`, `LCSC Part`, …) are dropped from the build output.
+
+The stock columns (`stock_checked`, `ships_now`, `Mouser_stock`,
+`Farnell_EU_now`, `LCSC_stock`, …) are written by `./parts stock` and never
+reach KiCad. `stock_checked` tells you how old they are.
+
+- Lookups accept exact MPN matches only. Farnell: cut tape is preferred over
+  re-reel (`…RL`). LCSC: JLCPCB basic parts first, then highest stock.
+- "Ships now" = Mouser stock on hand, Farnell stock in Liège (EU warehouse)
+  with lead time 0, or LCSC stock (ships from China). Express shipping is a
+  checkout option and only helps if the part ships now.
+- "not found at Farnell" often means Farnell stocks another packing or grade
+  (e.g. `TPS70933DBVR` instead of `TPS70933QDBVRQ1`): `./parts search` the
+  family name and enter the order code by hand.
+- An `api.element14.com` timeout is a server problem – run it again later.
+- An empty cell leaves that field of the symbol untouched.
 
 ---
 
@@ -427,19 +506,19 @@ python3 build_kicad_libs.py --upgrade
 
 Library parts bring their ordering fields along (after **Update Symbols from
 Library**). Generic parts – `Device:R`, `Device:C`, stock connectors, test
-points – have no library row. For those, `bom_fields.py` keeps the data in a
+points – have no library row. For those, `src/bom_fields.py` keeps the data in a
 small per-project CSV:
 
 ```bash
-python3 bom_fields.py template path/to/board.kicad_sch --csv generic_parts.csv
+python3 ~/Libs/electronicsComponents/src/bom_fields.py template path/to/board.kicad_sch --csv generic_parts.csv
 #   -> fill MPN per (symbol, value, footprint) group;
 #      in_bom=no for test points, mounting holes, solder jumpers
-pipenv run python bom_fields.py lookup --repo ~/Libs/electronicsComponents --csv generic_parts.csv
-python3 bom_fields.py apply path/to/board.kicad_sch --csv generic_parts.csv   # KiCad closed
+PIPENV_PIPFILE=~/Libs/electronicsComponents/src/Pipfile pipenv run python ~/Libs/electronicsComponents/src/bom_fields.py lookup --csv generic_parts.csv
+python3 ~/Libs/electronicsComponents/src/bom_fields.py apply path/to/board.kicad_sch --csv generic_parts.csv   # KiCad closed
 ```
 
 Then export the BOM in KiCad (**Tools → Generate Bill of Materials**, columns
-Manufacturer, MPN, Farnell, Mouser, grouped by Value + Footprint + MPN) or with
+Manufacturer, MPN, Farnell, Mouser, LCSC, grouped by Value + Footprint + MPN) or with
 `kicad-cli sch export bom`.
 
 ---
@@ -448,7 +527,7 @@ Manufacturer, MPN, Farnell, Mouser, grouped by Value + Footprint + MPN) or with
 
 - **`R` has no default footprint, by design.** A generic resistor should be
   assigned per placement. Uncomment the last line of section 3 in
-  `fix_components.sh` to default it to 0603.
+  `src/fix_components.sh` to default it to 0603.
 - **`ESD9B5-0ST5G-L` and `-M` share the base variant's STEP.** No
   variant-specific model exists, so the 3D view is approximate — adequate for
   clearance checking, not for a mechanical fit-up against a housing.
@@ -465,19 +544,19 @@ Manufacturer, MPN, Farnell, Mouser, grouped by Value + Footprint + MPN) or with
   3 = K; BCP56: 1 = B, 2 = C, 3 = E, 4 = C tab). Boards made with the old
   versions need **Update Symbols from Library** and a check of the routing.
 - **The Pico footprints use KiCad's stock models** via `${KICAD9_3DMODEL_DIR}`
-  (set in `fix_components.sh`). If they do not resolve under KiCad 10, change
-  `KICAD_VAR` in `fix_components.sh` to `${KICAD10_3DMODEL_DIR}` and re-run it.
+  (set in `src/fix_components.sh`). If they do not resolve under KiCad 10, change
+  `KICAD_VAR` in `src/fix_components.sh` to `${KICAD10_3DMODEL_DIR}` and re-run it.
 
 ---
 
 ## Gotchas
 
 **Renaming a symbol breaks existing schematics.** Schematics store
-`LibNick:SymbolName`. Run `fix_components.sh --apply` before placing parts from
+`LibNick:SymbolName`. Run `./parts update --fix` before placing parts from
 these libraries, not after.
 
 **`*.mod` also matches `*.kicad_mod`.** The cruft-deletion `find` in
-`fix_components.sh` carries an explicit `-not -name '*.kicad_mod'`. Without it,
+`src/fix_components.sh` carries an explicit `-not -name '*.kicad_mod'`. Without it,
 every footprint in the repo would be deleted. Do not remove that guard.
 
 **Large binaries belong in git-LFS.** Datasheets and STEP files dominate the

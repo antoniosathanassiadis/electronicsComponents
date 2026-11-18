@@ -8,6 +8,7 @@ numpy = "*"
 pandas = "*"
 polars = "*"
 requests = "*"
+easyeda2kicad = "*"
 
 [dev-packages]
 
