@@ -34,6 +34,7 @@ from pathlib import Path
 
 from build_kicad_libs import DEFAULTS_CSV, PARTS_CSV, ROOT, read_csv, write_csv
 from distributor_lookup import (PAUSE, AuthError, _farnell_get, _int, api_keys, jlc_basic,
+                                lcsc_by_code, lcsc_by_mpn, lcsc_keyword,
                                 jlc_stock, jlc_tier,
                                 jlc_code, jlc_price, jlc_search, mouser_keyword, _mouser_post)
 
@@ -41,7 +42,7 @@ OUT = ROOT / "build" / "stock_report.csv"
 EOL_RE = re.compile(r"end.of.life|\beol\b|obsolete|discontinu|not recommended|nrnd|no.longer", re.I)
 CSV_COLUMNS = ["stock_checked", "stock_qty", "ships_now", "lifecycle",
                "Mouser_stock", "Mouser_lead", "Mouser_next_delivery", "Mouser_price_1",
-               "Farnell_EU_now", "Farnell_total", "Farnell_lead", "Farnell_price_1",
+               "Farnell_EU_now", "Farnell_total", "Farnell_lead", "Farnell_warehouses", "Farnell_price_1",
                "LCSC_stock", "LCSC_basic", "LCSC_price_1", "alternatives"]
 
 
@@ -66,34 +67,80 @@ def mouser_info(pn: str, key: str) -> dict | None:
             "replacement": p.get("SuggestedReplacement") or ""}
 
 
+EU_WAREHOUSES = ("liege", "lg", "eu", "be")     # de.farnell.com ships from Liege (BE)
+
+
+def _norm_wh(name) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z]", "", s.lower())
+
+
+def farnell_stock(p: dict) -> dict:
+    """Stock fields of one element14 product, whatever shape they come in:
+    {level, lead, regions: [(warehouse, level, lead)]}."""
+    st = p.get("stock") or {}
+    if not isinstance(st, dict):
+        st = {"level": st}
+    regions = []
+    for r in (st.get("regionalBreakdown") or st.get("breakdown") or []):
+        name = r.get("warehouse") or r.get("region") or r.get("warehouseName") or "?"
+        lvl = _int(r.get("level", r.get("inv", r.get("stock"))))
+        lead = r.get("leastLeadTime", r.get("lead"))
+        regions.append((str(name), lvl, None if lead in (None, "") else _int(lead)))
+    level = st.get("level", p.get("inv", p.get("stockLevel")))
+    lead = st.get("leastLeadTime", st.get("lead"))
+    return {"level": _int(level), "lead": None if lead in (None, "") else _int(lead),
+            "regions": regions}
+
+
 def farnell_info(sku: str, key: str) -> dict | None:
     prods = _farnell_get(f"id:{sku}", key, 1, group="large")
     if not prods:
         return None
     p = prods[0]
-    st = p.get("stock") or {}
-    regions = st.get("regionalBreakdown") or []
-    if regions:
-        eu_now = sum(_int(r.get("level")) for r in regions
-                     if str(r.get("warehouse", "")).lower().startswith("liege")
-                     and _int(r.get("leastLeadTime")) == 0)
-    else:
-        eu_now = _int(st.get("level")) if _int(st.get("leastLeadTime")) == 0 else 0
+    s = farnell_stock(p)
+    if not s["level"] and not s["regions"]:          # "large" without stock: ask explicitly
+        try:
+            inv = _farnell_get(f"id:{sku}", key, 1, group="inventory")
+            if inv:
+                s = farnell_stock(inv[0])
+        except Exception:
+            pass
+    if s["regions"]:
+        eu_now = sum(lvl for name, lvl, lead in s["regions"]
+                     if _norm_wh(name).startswith(EU_WAREHOUSES) and not lead)
+    else:                                            # no breakdown: total, if it ships now
+        eu_now = s["level"] if not s["lead"] else 0
     prices = p.get("prices") or []
-    lead = _int(st.get("leastLeadTime"))
-    return {"now": eu_now, "total": _int(st.get("level")),
-            "lead": f"{lead} days" if lead else "",
+    return {"now": eu_now, "total": s["level"],
+            "lead": f"{s['lead']} days" if s["lead"] else "",
+            "warehouses": ", ".join(f"{n} {l}" + (f" ({d} d)" if d else "")
+                                    for n, l, d in s["regions"]),
             "price": prices[0].get("cost", "") if prices else "",
             "status": p.get("productStatus") or ""}
 
 
 def lcsc_info(code: str, key=None) -> dict | None:
-    c = next((c for c in jlc_search(code, 5) if jlc_code(c).upper() == code.upper()), None)
-    if not c:
+    """Live stock/price from LCSC itself; JLCPCB tier from jlcsearch."""
+    p = None
+    try:
+        p = lcsc_by_code(code)
+    except AuthError:
+        raise
+    except Exception:
+        pass
+    c = None
+    try:                     # exact C-number queries are not stock-filtered by jlcsearch
+        c = next((c for c in jlc_search(code, 5) if jlc_code(c).upper() == code.upper()), None)
+    except Exception:
+        pass
+    if not (p or c):
         return None
-    # stock None = unknown (jlcsearch reports null for many basic parts)
-    return {"now": jlc_stock(c), "price": jlc_price(c),
-            "basic": jlc_tier(c) or "extended", "status": ""}
+    tier = (jlc_tier(c) or "extended") if c else ""
+    if p:
+        return {"now": p["stock"], "price": p["price"], "basic": tier, "status": ""}
+    return {"now": jlc_stock(c), "price": jlc_price(c), "basic": tier, "status": ""}
 
 
 def family(row: dict) -> str:
@@ -106,26 +153,34 @@ def family(row: dict) -> str:
     return stripped if len(stripped) >= 4 else core
 
 
-def alternatives(row: dict, qty: int, keys: dict, mouser_repl: str) -> list[str]:
+def alternatives(row: dict, qty: int, keys: dict, mouser_repl: str,
+                 limit: int = 8) -> list[dict]:
+    """In-stock parts of the same family. Each: {mpn, manufacturer, codes:
+    {Mouser/Farnell/LCSC: order code}, stock: {...: n}, note}."""
     term, own = family(row), row["MPN"].strip().upper()
-    found: dict[str, str] = {}
+    found: dict[str, dict] = {}
 
-    def add(mpn: str, txt: str, manf: str = "") -> None:
-        k = mpn.upper()
-        if k == own:
+    def add(mpn: str, dist: str, code: str, n, manf: str = "", note: str = "") -> None:
+        k = mpn.strip().upper()
+        if not k or k == own:
             return
-        found[k] = f"{found[k]}; {txt}" if k in found else f"{manf} {mpn}: {txt}".strip()
+        a = found.setdefault(k, {"mpn": mpn.strip(), "manufacturer": manf, "codes": {},
+                                 "stock": {}, "note": note})
+        a["manufacturer"] = a["manufacturer"] or manf
+        a["note"] = a["note"] or note
+        if dist:
+            a["codes"][dist], a["stock"][dist] = code, n
 
     if mouser_repl:
-        found[mouser_repl.upper()] = f"{mouser_repl} (Mouser suggested replacement)"
+        add(mouser_repl, "", "", None, note="Mouser suggested replacement")
     if keys.get("Mouser"):
         parts = mouser_keyword(term, keys["Mouser"], 20, in_stock=True)
         time.sleep(PAUSE["Mouser"])
         for p in sorted(parts, key=lambda p: -_int(p.get("AvailabilityInStock"))):
             n = _int(p.get("AvailabilityInStock"))
             if n >= qty:
-                add(p.get("ManufacturerPartNumber", ""),
-                    f"Mouser {p.get('MouserPartNumber')} ({n})", p.get("Manufacturer", ""))
+                add(p.get("ManufacturerPartNumber", ""), "Mouser", p.get("MouserPartNumber", ""),
+                    n, p.get("Manufacturer", ""))
     if keys.get("Farnell"):
         prods = _farnell_get(f"any:{term}", keys["Farnell"], 20, group="medium",
                              extra={"resultsSettings.refinements.filters": "inStock"})
@@ -134,21 +189,47 @@ def alternatives(row: dict, qty: int, keys: dict, mouser_repl: str) -> list[str]
             st = p.get("stock") or {}
             n = _int(st.get("level"))
             if n >= qty and _int(st.get("leastLeadTime")) == 0:
-                add(p.get("translatedManufacturerPartNumber", ""),
-                    f"Farnell {p.get('sku')} ({n})", p.get("brandName", ""))
+                add(p.get("translatedManufacturerPartNumber", ""), "Farnell", p.get("sku", ""),
+                    n, p.get("brandName", ""))
     if keys.get("LCSC"):
-        for c in jlc_search(term, 20):
-            n = jlc_stock(c)
-            if n is None or n >= qty:
-                add(str(c.get("mfr", "")), f"LCSC {jlc_code(c)} ({'?' if n is None else n}"
-                    f"{', ' + jlc_tier(c) if jlc_tier(c) else ''})")
-        time.sleep(PAUSE["LCSC"])
-    return list(found.values())[:8]
+        try:
+            for p in lcsc_keyword(term, 20):
+                if p["stock"] >= qty:
+                    add(p["mpn"], "LCSC", p["code"], p["stock"], p["manufacturer"])
+        except AuthError:
+            raise
+        except Exception:
+            for c in jlc_search(term, 20):
+                n = jlc_stock(c)
+                if n is None or n >= qty:
+                    add(str(c.get("mfr", "")), "LCSC", jlc_code(c), n)
+            time.sleep(PAUSE["LCSC"])
+    # most sources first, then total stock
+    ranked = sorted(found.values(), key=lambda a: (not a["note"], -len(a["codes"]),
+                                                   -sum((n or 0) for n in a["stock"].values())))
+    return ranked[:limit]
+
+
+def alt_text(a: dict) -> str:
+    src = "; ".join(f"{d} {c} ({'?' if a['stock'][d] is None else a['stock'][d]})"
+                    for d, c in a["codes"].items())
+    return " ".join(x for x in (a["manufacturer"], f"{a['mpn']}:", src,
+                                f"({a['note']})" if a["note"] else "") if x)
 
 
 # --------------------------------------------------------------------- main
 def check(row: dict, args, keys: dict, problems: list[str]) -> dict | None:
     res: dict[str, dict | None] = {}
+    # library parts without an LCSC code: look it up now and keep it
+    if not (row.get("LCSC") or "").strip() and (row.get("MPN") or "").strip() and keys.get("LCSC"):
+        try:
+            hits = lcsc_by_mpn(row["MPN"].strip())
+            if hits:
+                row["LCSC"] = hits[0]["code"]
+        except AuthError:
+            raise
+        except Exception:
+            pass
     for dist, fn in (("Mouser", mouser_info), ("Farnell", farnell_info), ("LCSC", lcsc_info)):
         pn = (row.get(dist) or "").strip()
         if not (pn and keys.get(dist)):
@@ -170,9 +251,20 @@ def check(row: dict, args, keys: dict, problems: list[str]) -> dict | None:
     status = "; ".join(sorted({s for s in ((m or {}).get("status"), (f or {}).get("status")) if s}))
     eol = bool(EOL_RE.search(status))
     alts = []
-    if mpn and (args.alternatives == "all" or (args.alternatives == "auto" and (not ships or eol))):
+    if (row.get("base") or "").strip():
+        # default part: a family search on 0603WAF4702T5E finds other VALUES
+        # (it suggested 200k for 47k) - re-pick by value + package instead
+        if not ships or eol:
+            kind = row["symbol"].split("_")[0]
+            pkg = (row.get("Footprint") or "").split(":")[-1].split("_")[-1]
+            problems.append(f"{row['symbol']} ({mpn}): cannot ship {args.qty} now  ->  "
+                            f"./parts default {kind} {row.get('Value', '')} {pkg}   "
+                            f"(or ./parts swap {row['symbol']} <MPN>)")
+            ships = ships or []
+    elif mpn and (args.alternatives == "all" or (args.alternatives == "auto" and (not ships or eol))):
         try:
-            alts = alternatives(row, args.qty, keys, (m or {}).get("replacement", ""))
+            alts = [alt_text(a) for a in
+                    alternatives(row, args.qty, keys, (m or {}).get("replacement", ""))]
         except Exception as e:
             problems.append(f"{row['symbol']}: alternative search failed: {e}")
 
@@ -184,8 +276,9 @@ def check(row: dict, args, keys: dict, problems: list[str]) -> dict | None:
         problems.append(f"{row['symbol']}: no data from any distributor, CSV row left unchanged")
         return None
     if (not ships or eol) and alts:
-        problems.append(f"{row['symbol']} ({mpn}) alternatives:\n      " + "\n      ".join(alts))
-    elif not ships:
+        problems.append(f"{row['symbol']} ({mpn}) alternatives  ->  ./parts alt {row['symbol']}"
+                        + "\n      " + "\n      ".join(alts))
+    elif not ships and not (row.get("base") or "").strip():
         problems.append(f"{row['symbol']} ({mpn}): cannot ship {args.qty} now, no in-stock alternative found")
     return {"symbol": row["symbol"], "MPN": mpn,
             "stock_checked": date.today().isoformat(), "stock_qty": args.qty,
@@ -195,6 +288,7 @@ def check(row: dict, args, keys: dict, problems: list[str]) -> dict | None:
             "Mouser_price_1": (m or {}).get("price", ""),
             "Farnell": row.get("Farnell", ""), "Farnell_EU_now": (f or {}).get("now", ""),
             "Farnell_total": (f or {}).get("total", ""), "Farnell_lead": (f or {}).get("lead", ""),
+            "Farnell_warehouses": (f or {}).get("warehouses", ""),
             "Farnell_price_1": (f or {}).get("price", ""),
             "LCSC": row.get("LCSC", ""), "LCSC_stock": (j or {}).get("now", ""),
             "LCSC_basic": (j or {}).get("basic", ""), "LCSC_price_1": (j or {}).get("price", ""),

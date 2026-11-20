@@ -11,7 +11,10 @@ default_parts.csv from the MPN column. Normally run through ./parts:
     pipenv run python distributor_lookup.py TL071H R_10k_0603   # only these
 
 Keys: MOUSER_API_KEY, FARNELL_API_KEY in the environment or in .env.
-JLCPCB/LCSC uses the free jlcsearch community API and needs no key.
+LCSC: the official LCSC API when LCSC_API_KEY and LCSC_API_SECRET are set
+(apply at https://www.lcsc.com/agent/apply), otherwise LCSC's public website
+endpoints (no key, unofficial). JLCPCB basic/preferred tiers and the R/C
+tables come from the free jlcsearch community API.
 
 Mouser numbers are the same on mouser.de and mouser.com; Farnell codes are
 queried for de.farnell.com. Only exact MPN matches are written. Farnell:
@@ -19,10 +22,15 @@ cut tape preferred (no "RL" re-reel suffix, smallest MOQ). LCSC: JLCPCB
 "basic" parts preferred (no assembly setup fee), then highest stock.
 """
 import argparse
+import hashlib
+import json
 import os
+import random
 import re
+import string
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 import requests
@@ -234,7 +242,173 @@ def jlc_parts(mpn: str) -> list[dict]:
     return hits
 
 
+# ------------------------------------------------------------------- LCSC
+LCSC_PUBLIC = "https://wmsc.lcsc.com"
+LCSC_PUBLIC_HEADERS = {
+    "accept": "application/json, text/plain, */*", "accept-language": "en",
+    "content-type": "application/json;charset=UTF-8",
+    "origin": "https://www.lcsc.com", "referer": "https://www.lcsc.com/",
+    "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
+_lcsc_last = 0.0
+
+
+def lcsc_official() -> bool:
+    return bool(os.environ.get("LCSC_API_KEY") and os.environ.get("LCSC_API_SECRET"))
+
+
+def lcsc_source() -> str:
+    return "official LCSC API" if lcsc_official() else "LCSC website (public, no key)"
+
+
+def _lcsc_pace(seconds: float = 1.2) -> None:
+    """The public endpoints are unofficial: stay polite."""
+    global _lcsc_last
+    wait = seconds - (time.monotonic() - _lcsc_last)
+    if wait > 0:
+        time.sleep(wait)
+    _lcsc_last = time.monotonic()
+
+
+def _lcsc_check(data: dict, where: str) -> dict:
+    code = data.get("code")
+    if data.get("success") is False or (code is not None and str(code) not in ("200", "0")):
+        msg = data.get("msg") or data.get("message") or str(data)[:200]
+        if re.search(r"sign|key|auth|nonce|timestamp|permission", str(msg), re.I):
+            raise AuthError(f"LCSC: {msg}")
+        raise RuntimeError(f"{where}: {msg}")
+    return data
+
+
+def _lcsc_signed_headers(payload: dict) -> dict:
+    """Signature as documented at https://www.lcsc.com/agent/authentication."""
+    key, secret = os.environ["LCSC_API_KEY"], os.environ["LCSC_API_SECRET"]
+    nonce = "".join(random.choices(string.ascii_lowercase + string.digits, k=16))
+    ts = str(int(time.time()))
+
+    def conv(v):
+        if isinstance(v, dict):
+            return json.dumps({k: conv(v[k]) for k in sorted(v)}, separators=(",", ":"),
+                              ensure_ascii=False)
+        if isinstance(v, list):
+            return json.dumps([conv(x) for x in v], separators=(",", ":"), ensure_ascii=False)
+        return str(v)
+
+    base = f"key={key}&nonce={nonce}&secret={secret}&timestamp={ts}"
+    params = sorted((k, conv(v)) for k, v in payload.items() if v is not None)
+    if params:
+        base += "&" + "&".join(f"{urllib.parse.quote_plus(k)}={urllib.parse.quote_plus(v)}"
+                               for k, v in params)
+    return {"key": key, "nonce": nonce, "timestamp": ts,
+            "signature": hashlib.sha256(base.encode("utf-8")).hexdigest()}
+
+
+def _lcsc_official_get(path: str, payload: dict) -> dict:
+    base = os.environ.get("LCSC_API_BASE", "https://api.lcsc.com").rstrip("/")
+    r = requests.get(base + path, headers=_lcsc_signed_headers(payload), params=payload,
+                     timeout=20)
+    if r.status_code in (401, 403):
+        raise AuthError(f"LCSC: HTTP {r.status_code} - key/secret wrong or API not approved yet")
+    r.raise_for_status()
+    return _lcsc_check(r.json(), "LCSC API")
+
+
+def _find_products(obj) -> list[dict]:
+    """The product records in any LCSC response shape."""
+    if isinstance(obj, dict):
+        if "productCode" in obj or "productModel" in obj:
+            return [obj]
+        for k in ("exactMatchResult", "productList", "dataList", "list", "result", "data"):
+            if k in obj:
+                found = _find_products(obj[k])
+                if found:
+                    return found
+        for v in obj.values():
+            found = _find_products(v)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        if obj and all(isinstance(x, dict) and ("productCode" in x or "productModel" in x)
+                       for x in obj):
+            return obj
+        for v in obj:
+            found = _find_products(v)
+            if found:
+                return found
+    return []
+
+
+def lcsc_norm(p: dict) -> dict:
+    prices = p.get("productPriceList") or p.get("priceList") or []
+    price = ""
+    if prices and isinstance(prices[0], dict):
+        q = prices[0]
+        price = next((q[k] for k in ("discountPrice", "usdPrice", "productPrice",
+                                     "currencyPrice", "price") if q.get(k) not in (None, "")), "")
+    return {"code": str(p.get("productCode") or ""),
+            "mpn": str(p.get("productModel") or p.get("mpn") or ""),
+            "manufacturer": str(p.get("brandNameEn") or p.get("manufacturer") or ""),
+            "stock": _int(p.get("stockNumber", p.get("stock"))),
+            "price": price,
+            "package": str(p.get("encapStandard") or ""),
+            "description": str(p.get("productIntroEn") or p.get("productDescEn")
+                               or p.get("productNameEn") or ""),
+            "datasheet": str(p.get("pdfUrl") or ""),
+            "moq": _int(p.get("minBuyNumber"))}
+
+
+def lcsc_keyword(q: str, limit: int = 10) -> list[dict]:
+    """LCSC search by LCSC code, MPN or keyword -> normalised records."""
+    if lcsc_official():
+        data = _lcsc_official_get("/rest/api/agent/product/v1/keywordsearch", {
+            "keyword": q, "offset": "1", "limit": str(limit), "returnInformation": "All",
+            "currency": "USD", "inStockOnly": "false"})
+    else:
+        _lcsc_pace()
+        r = requests.post(f"{LCSC_PUBLIC}/ftps/wm/search/v3/global", headers=LCSC_PUBLIC_HEADERS,
+                          json={"keyword": q, "secondKeyword": "", "brandIdList": [],
+                                "catalogIdList": [], "isStock": False, "isAsianBrand": False,
+                                "isDeals": False, "isEnvironment": False}, timeout=20)
+        r.raise_for_status()
+        data = _lcsc_check(r.json(), "LCSC search").get("result") or {}
+        if data.get("scene") == "REDIRECT_PRODUCT_DETAIL" and data.get("tipProductDetailUrlVO"):
+            one = lcsc_by_code(data["tipProductDetailUrlVO"].get("productCode", ""))
+            return [one] if one else []
+    return [lcsc_norm(p) for p in _find_products(data)][:limit]
+
+
+def lcsc_by_code(code: str) -> dict | None:
+    """One LCSC part (C-number) with live stock and price."""
+    code = code.strip().upper()
+    if not code:
+        return None
+    if lcsc_official():
+        return next((p for p in lcsc_keyword(code, 5) if p["code"].upper() == code), None)
+    _lcsc_pace()
+    r = requests.get(f"{LCSC_PUBLIC}/ftps/wm/product/detail", params={"productCode": code},
+                     headers=LCSC_PUBLIC_HEADERS, timeout=20)
+    r.raise_for_status()
+    found = _find_products(_lcsc_check(r.json(), "LCSC detail").get("result"))
+    return lcsc_norm(found[0]) if found else None
+
+
+def lcsc_by_mpn(mpn: str) -> list[dict]:
+    """LCSC parts whose MPN matches exactly, best stock first."""
+    hits = [p for p in lcsc_keyword(mpn, 10) if p["mpn"].upper() == mpn.upper()]
+    return sorted(hits, key=lambda p: -p["stock"])
+
+
 def jlc(mpn: str, key: str | None = None) -> tuple[str, str, list[str]]:
+    """LCSC code for an MPN: LCSC itself first (finds every part it sells,
+    with or without stock), jlcsearch as fallback."""
+    try:
+        hits = lcsc_by_mpn(mpn)
+        if hits:
+            return hits[0]["code"], hits[0]["manufacturer"], [h["code"] for h in hits[1:]]
+    except AuthError:
+        raise
+    except Exception:
+        pass
     hits = jlc_parts(mpn)
     if not hits:
         return "", "", []

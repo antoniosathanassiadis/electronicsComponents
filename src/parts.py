@@ -18,6 +18,9 @@ ADD
 
 MAINTAIN
   ./parts stock [--qty 50]           stock / lead time / price for all parts
+  ./parts alt <symbol> [--qty 50]    in-stock alternatives, pick one to use instead
+  ./parts swap <symbol> <MPN>        use another MPN for a part (order codes re-looked up)
+  ./parts check                      test the Mouser, Farnell and LCSC connections
   ./parts update [--qty 50] [--fix]  sync + order codes + stock + build (update_all.sh)
   ./parts edit [defaults]            open the parts table (or default_parts.csv)
   ./parts setup                      install the Python packages (once)
@@ -43,6 +46,8 @@ from build_kicad_libs import (CATEGORIES, DEFAULT_COLUMNS, DEFAULTS_CSV, MODEL_E
 from distributor_lookup import (HEADERS, AuthError, _farnell_get, _int, api_keys, farnell,
                                 farnell_parts, jlc_basic, jlc_code, jlc_parts, jlc_price,
                                 jlc_rank, jlc_stock, jlc_tier, jlc_category, si_value,
+                                jlc, lcsc_by_code, lcsc_by_mpn, lcsc_keyword, lcsc_official,
+                                lcsc_source,
                                 jlc_search, mouser, mouser_keyword, mouser_parts)
 
 PART_COLUMNS = ["symbol", "category", "directory", *ORDER_FIELDS, "description"]
@@ -164,6 +169,16 @@ def cmd_search(a) -> int:
                 warn(f"Farnell: {e}")
         else:
             warn("Farnell skipped (no FARNELL_API_KEY)")
+    if "lcsc" in only and lcsc_official() and not a.basic:
+        only.discard("lcsc")
+        try:
+            for p in lcsc_keyword(q, n):
+                if a.in_stock and not p["stock"]:
+                    continue
+                out.append(["LCSC", p["mpn"], p["manufacturer"], p["stock"], p["price"],
+                            p["code"], mark(p["mpn"]) or p["description"] or p["package"]])
+        except Exception as e:
+            warn(f"LCSC: {e}")
     if "lcsc" in only:
         try:
             if a.basic:              # basic + preferred (no setup fee), filtered by the server
@@ -277,13 +292,24 @@ def gather(mpn: str, keys: dict) -> dict:
         except Exception as e:
             warn(f"Farnell: {e}")
     try:
-        hits = jlc_parts(mpn)
+        hits = lcsc_by_mpn(mpn)
         if hits:
-            g["LCSC"], g["lcsc_basic"] = jlc_code(hits[0]), bool(jlc_tier(hits[0]))
-            g["description"] = g["description"] or str(hits[0].get("description") or "")
-            g["datasheet"] = g["datasheet"] or str(hits[0].get("datasheet") or "")
+            h = hits[0]
+            g["LCSC"] = h["code"]
+            g["Manufacturer"] = g["Manufacturer"] or h["manufacturer"]
+            g["description"] = g["description"] or h["description"]
+            # LCSC's datasheet links are direct PDFs - try them first
+            g["datasheet"] = h["datasheet"] or g["datasheet"]
     except Exception as e:
         warn(f"LCSC: {e}")
+    try:
+        jh = jlc_parts(mpn)
+        if jh:
+            g["LCSC"] = g["LCSC"] or jlc_code(jh[0])
+            g["lcsc_basic"] = bool(jlc_tier(jh[0]))
+            g["description"] = g["description"] or str(jh[0].get("description") or "")
+    except Exception:
+        pass
     g["links"] += [("SamacSys / Component Search Engine",
                     f"https://componentsearchengine.com/search?term={mpn}"),
                    ("SnapEDA", f"https://www.snapeda.com/search/?q={mpn}"),
@@ -554,6 +580,165 @@ def cmd_default(a) -> int:
     return 0
 
 
+# --------------------------------------------------------- alt / swap
+def _one_row(query: str) -> tuple[Path, dict]:
+    hits = find_rows(query)
+    if not hits:
+        sys.exit(f"'{query}' is not in the library  (./parts list)")
+    exact = [(p, r) for p, r in hits if r.get("symbol") == query]
+    if len(hits) > 1 and not exact:
+        sys.exit("several matches: " + ", ".join(r["symbol"] for _, r in hits))
+    return (exact or hits)[0]
+
+
+def swap(path: Path, symbol: str, mpn: str, keys: dict, codes: dict | None = None,
+         manufacturer: str = "") -> dict:
+    """Give a part a new MPN: order codes from `codes`, the rest looked up;
+    the old MPN is kept in previous_MPN, stale stock columns are cleared."""
+    import stock_report
+    fields, rows = read_csv(path)
+    row = next(r for r in rows if r.get("symbol") == symbol)
+    old = (row.get("MPN") or "").strip()
+    if old and old.upper() != mpn.upper():
+        prev = [x for x in (row.get("previous_MPN") or "").split("; ") if x]
+        row["previous_MPN"] = "; ".join(dict.fromkeys(prev + [old]))
+    row["MPN"], row["Manufacturer"] = mpn, manufacturer
+    for d in ("Mouser", "Farnell", "LCSC"):
+        row[d] = (codes or {}).get(d, "")
+    for c in stock_report.CSV_COLUMNS:
+        row[c] = ""
+    for dist, fn in (("Mouser", mouser), ("Farnell", farnell), ("LCSC", jlc)):
+        if row[dist] or not keys.get(dist):
+            continue
+        try:
+            pn, manf, _ = fn(mpn, keys[dist])
+            row[dist] = pn
+            row["Manufacturer"] = row["Manufacturer"] or manf
+        except Exception as e:
+            warn(f"{dist}: {e}")
+    extra = [c for c in ("previous_MPN",) if c not in fields]
+    write_csv(path, fields + extra, rows)
+    print(f"{symbol}: {old or '-'} -> {mpn}   Mouser {row['Mouser'] or '-'}   "
+          f"Farnell {row['Farnell'] or '-'}   LCSC {row['LCSC'] or '-'}")
+    if path == PARTS_CSV:
+        print(f"{YEL}The symbol and footprint in {row.get('directory') or 'its folder'} stay the "
+              f"same: check that {mpn} has the same package and pinout.{OFF}")
+    return row
+
+
+def cmd_alt(a) -> int:
+    import stock_report
+    path, row = _one_row(a.symbol)
+    if not (row.get("MPN") or "").strip():
+        sys.exit(f"{row['symbol']} has no MPN yet")
+    keys = api_keys()
+    if a.family:
+        row = dict(row, family=a.family)
+    repl = ""
+    if keys.get("Mouser") and (row.get("Mouser") or "").strip():
+        try:
+            repl = (stock_report.mouser_info(row["Mouser"].strip(), keys["Mouser"]) or {}).get(
+                "replacement", "")
+        except Exception:
+            pass
+    print(f"{BOLD}{row['symbol']}{OFF}: {row['MPN']}   searching family "
+          f"'{stock_report.family(row)}' (change with --family) ...\n")
+    alts = stock_report.alternatives(row, a.qty, keys, repl, limit=a.n)
+    if not alts:
+        print("No in-stock alternatives found. Try a broader --family, e.g. --family 74LVC595")
+        return 1
+
+    def cell(x, d):
+        return f"{x['codes'][d]} ({'?' if x['stock'][d] is None else x['stock'][d]})" \
+            if d in x["codes"] else ""
+    table([[i + 1, x["mpn"], x["manufacturer"], cell(x, "Mouser"), cell(x, "Farnell"),
+            cell(x, "LCSC"), x["note"]] for i, x in enumerate(alts)],
+          ["#", "MPN", "manufacturer", "Mouser (stock)", "Farnell (stock)", "LCSC (stock)", ""])
+    print(f"\n{DIM}Same family is not the same part: compare package, pinout and specs in "
+          f"the datasheet before you switch.{OFF}")
+    if not sys.stdin.isatty():
+        return 0
+    s = input("use which one instead? [number, Enter = keep current]: ").strip()
+    if not (s.isdigit() and 1 <= int(s) <= len(alts)):
+        print("kept", row["MPN"])
+        return 0
+    x = alts[int(s) - 1]
+    swap(path, row["symbol"], x["mpn"], keys, x["codes"], x["manufacturer"])
+    if not a.no_build:
+        build()
+    return 0
+
+
+def cmd_swap(a) -> int:
+    path, row = _one_row(a.symbol)
+    swap(path, row["symbol"], a.mpn.strip(), api_keys())
+    if not a.no_build:
+        build()
+    return 0
+
+
+# ------------------------------------------------------------------ check
+def cmd_check(a) -> int:
+    """One known part per source, to see which connections work."""
+    keys = api_keys()
+    mpn, code = "CC0603KRX7R9BB104", "C14663"
+    rows = []
+
+    def run(name, fn):
+        try:
+            rows.append([name, f"{GRN}ok{OFF}", fn()])
+        except AuthError as e:
+            rows.append([name, f"{YEL}KEY{OFF}", str(e)[:120]])
+        except Exception as e:
+            rows.append([name, f"{YEL}FAIL{OFF}", f"{type(e).__name__}: {str(e)[:110]}"])
+
+    if keys["Mouser"]:
+        run("Mouser", lambda: "{} -> {}".format(mpn, mouser(mpn, keys["Mouser"])[0] or "not found"))
+    else:
+        rows.append(["Mouser", "off", "no MOUSER_API_KEY in .env"])
+    if keys["Farnell"]:
+        run("Farnell", lambda: "{} -> {}".format(mpn, farnell(mpn, keys["Farnell"])[0] or "not found"))
+    else:
+        rows.append(["Farnell", "off", "no FARNELL_API_KEY in .env"])
+
+    def lcsc_test():
+        p = lcsc_by_code(code)
+        if not p:
+            return f"{code} not found"
+        m = lcsc_by_mpn(mpn)
+        return (f"{code}: stock {p['stock']}, price {p['price']}; "
+                f"{mpn} -> {m[0]['code'] if m else 'not found'}")
+    run(f"LCSC ({lcsc_source()})", lcsc_test)
+
+    def jlc_test():
+        c = next((c for c in jlc_search(code, 5) if jlc_code(c) == code), None)
+        r = jlc_category("resistors", package="0603", resistance=10000.0, is_basic="true")
+        return (f"{code}: {jlc_tier(c) if c else 'not found'}; "
+                f"basic 10k 0603: {jlc_code(r[0]) if r else 'none'}")
+    run("JLCPCB tiers (jlcsearch)", jlc_test)
+    if keys["Farnell"]:
+        import json
+        import stock_report
+
+        def farnell_stock_test():
+            sku = farnell(mpn, keys["Farnell"])[0]
+            if not sku:
+                return f"{mpn} not found"
+            raw = _farnell_get(f"id:{sku}", keys["Farnell"], 1, group="large")
+            info = stock_report.farnell_info(sku, keys["Farnell"]) or {}
+            print(f"{DIM}raw Farnell stock for {sku}: "
+                  f"{json.dumps((raw[0] if raw else {}).get('stock'))[:400]}{OFF}")
+            return (f"{sku}: EU now {info.get('now')}, total {info.get('total')}, "
+                    f"warehouses: {info.get('warehouses') or 'none listed'}")
+        run("Farnell stock", farnell_stock_test)
+    table(rows, ["source", "status", "result"])
+    if not lcsc_official():
+        print(f"\n{DIM}LCSC runs on its public website endpoints. For the official API add "
+              f"LCSC_API_KEY and LCSC_API_SECRET to .env (apply: https://www.lcsc.com/agent/apply)."
+              f"{OFF}")
+    return 0
+
+
 # ------------------------------------------------------------------- edit
 def cmd_edit(a) -> int:
     path = DEFAULTS_CSV if a.which == "defaults" else PARTS_CSV
@@ -610,6 +795,20 @@ def main() -> int:
     s.add_argument("--starter", action="store_true", help="add the starter set of R and C")
     s.add_argument("--no-build", action="store_true")
 
+    s = sub.add_parser("alt", help="in-stock alternatives for a part, pick one")
+    s.add_argument("symbol")
+    s.add_argument("--qty", type=int, default=1, help="only parts with this much stock")
+    s.add_argument("--family", help="search term instead of the one derived from the MPN")
+    s.add_argument("-n", type=int, default=10)
+    s.add_argument("--no-build", action="store_true")
+
+    s = sub.add_parser("swap", help="use another MPN for a part")
+    s.add_argument("symbol")
+    s.add_argument("mpn")
+    s.add_argument("--no-build", action="store_true")
+
+    sub.add_parser("check", help="test the distributor connections")
+
     s = sub.add_parser("edit", help="open the parts table in the default app")
     s.add_argument("which", nargs="?", choices=["parts", "defaults"], default="parts")
 
@@ -622,7 +821,8 @@ def main() -> int:
         return 0
     try:
         return {"search": cmd_search, "list": cmd_list, "info": cmd_info,
-                "add": cmd_add, "default": cmd_default, "edit": cmd_edit}[a.cmd](a)
+                "add": cmd_add, "default": cmd_default, "edit": cmd_edit,
+                "alt": cmd_alt, "swap": cmd_swap, "check": cmd_check}[a.cmd](a)
     except KeyboardInterrupt:
         print()
         return 130

@@ -26,7 +26,7 @@ MOUSER_API_KEY=your-mouser-key
 FARNELL_API_KEY=your-farnell-key
 ```
 
-Then register the libraries in KiCad once: see [First-time setup](#first-time-setup),
+`./parts check` tests every connection. Then register the libraries in KiCad once: see [First-time setup](#first-time-setup),
 steps 2–3.
 
 **Find a part**
@@ -62,7 +62,12 @@ They appear in KiCad in the `AA_defaults` library (`A`, type `100n`, place).
 
 ```bash
 ./parts stock --qty 50                      # who can ship 50 of each part today
+./parts alt 74LVC595AD --qty 50             # in-stock alternatives, pick one by number
+./parts swap 74LVC595AD 74LVC595APW,118     # or name the replacement yourself
 ```
+
+A swap changes the MPN and order codes only (the old MPN is kept in
+`previous_MPN`); symbol and footprint stay, so check package and pinout.
 
 **Keep it current and share it**
 
@@ -110,6 +115,8 @@ build/                generated KiCad libraries (gitignored, never edit)
 | add a new part | `./parts add OPA197IDGKR --to active/analog --name OPA197` |
 | add a ready-to-place resistor/capacitor | `./parts default R 10k 0603` |
 | stock check for a production run | `./parts stock --qty 50` |
+| replace a part that cannot be bought | `./parts alt <symbol>` · `./parts swap <symbol> <MPN>` |
+| test the distributor connections | `./parts check` |
 | refresh everything and rebuild the libraries | `./parts update` |
 | edit the parts tables by hand | `./parts edit` · `./parts edit defaults` |
 
@@ -211,9 +218,21 @@ FARNELL_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
 Keys: [Mouser Search API](https://www.mouser.de/api-search/),
-[element14 / Farnell](https://partner.element14.com). JLCPCB/LCSC needs none
-(it uses the free [jlcsearch](https://jlcsearch.tscircuit.com) service).
-Without keys, `parts` still works with LCSC only.
+[element14 / Farnell](https://partner.element14.com).
+
+LCSC works without a key through LCSC's public website endpoints (unofficial,
+so they can change). With an approved [LCSC API](https://www.lcsc.com/agent/apply)
+account, add its key and secret and the official API is used instead:
+
+```
+LCSC_API_KEY=your-lcsc-app-key
+LCSC_API_SECRET=your-lcsc-secret
+# LCSC_API_BASE=https://api.lcsc.com     only if LCSC gives you another host
+```
+
+JLCPCB basic/preferred tiers and the R/C tables for `./parts default` come
+from the free [jlcsearch](https://jlcsearch.tscircuit.com) service.
+`./parts check` shows which of these connections work.
 
 `./parts` installs the Python packages by itself on the first run and after
 the Pipfile changes; `./parts setup` does the same explicitly. If the shell
