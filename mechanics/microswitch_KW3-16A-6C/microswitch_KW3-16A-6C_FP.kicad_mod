@@ -1,0 +1,238 @@
+(footprint "microswitch_KW3-16A-6C_FP"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(descr "Microswitch KW3-16A-6C, SPDT, 16 A 250 VAC, roller lever, 4.8 mm (#187) quick-connect tabs, 2x M3 mounting 22.2 x 10.3 mm; OP 20.6 mm, FP 23.5 mm max (from mounting hole 1); TRU COMPONENTS TC-9134628, Conrad 2283657. Footprint = mounting on a plate, lever in free position; origin = mounting hole 1. Wired via tabs, no pads.")
+	(tags "microswitch limit switch end stop roller lever KW3 16A SPDT")
+	(property "Reference" "SW**"
+		(at 11.1 -25.0 0)
+		(layer "F.SilkS")
+		(uuid "c7fe5cbb-8134-4973-ba02-b4ab38d076c5")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "KW3-16A-6C"
+		(at 11.1 5.5 0)
+		(layer "F.Fab")
+		(uuid "872deebd-8a82-444f-b6d2-7c88851fa812")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "900a0a79-c17a-473e-8e24-49bf00d2a187")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" "Microswitch KW3-16A-6C, SPDT, 16 A 250 VAC, roller lever, 4.8 mm (#187) quick-connect tabs, 2x M3 mounting 22.2 x 10.3 mm; OP 20.6 mm, FP 23.5 mm max (from mounting hole 1); TRU COMPONENTS TC-9134628, Conrad 2283657"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "8abed22a-76dd-42d5-8d49-fbfce464052b")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr exclude_from_pos_files)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_rect
+		(start -2.8 -13.1)
+		(end 25.0 2.8)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "f2ffb8cc-2492-4ddc-9db0-c2be08b87288")
+	)
+	(fp_rect
+		(start -2.9 -13.2)
+		(end 25.1 2.9)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "6bb3abfe-3ab4-45e2-babc-37818284b664")
+	)
+	(fp_circle
+		(center -1.5 -21.1)
+		(end 0.8999999999999999 -21.1)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "e71ef89b-d2b3-44e4-9637-40d080a2110d")
+	)
+	(fp_line
+		(start -1.5 -21.1)
+		(end 19.0 -13.1)
+		(stroke
+			(width 0.1)
+			(type dash)
+		)
+		(layer "F.Fab")
+		(uuid "8e4d714f-6fa0-40b4-bb52-8ac32bc604d5")
+	)
+	(fp_line
+		(start -0.9 -21.1)
+		(end -0.9 -18.2)
+		(stroke
+			(width 0.1)
+			(type dot)
+		)
+		(layer "F.Fab")
+		(uuid "260df0f8-5ef9-47b9-a394-5bb4379e2b01")
+	)
+	(fp_text user "FP 23.5"
+		(at 1.5 -22.9 0)
+		(layer "F.Fab")
+		(uuid "1f164de4-20c3-476f-8a99-05570fbd3980")
+		(effects
+			(font
+				(size 0.6 0.6)
+				(thickness 0.09)
+			)
+			(justify left)
+		)
+	)
+	(fp_rect
+		(start 25.0 -7.9)
+		(end 31.4 -6.9)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "8dcc0570-f32a-4bdf-8be8-63cd45c2e8a6")
+	)
+	(fp_text user "NC"
+		(at 32.0 -7.4 0)
+		(layer "F.Fab")
+		(uuid "18fd8bac-f6f6-4074-bc4d-f386655df7f4")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify left)
+		)
+	)
+	(fp_rect
+		(start 25.0 -2.9)
+		(end 31.4 -1.9)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "7b7deb6f-ccf5-459b-b351-4e9521753d40")
+	)
+	(fp_text user "NO"
+		(at 32.0 -2.4 0)
+		(layer "F.Fab")
+		(uuid "cf504fa5-70a0-46df-a455-cc481176713f")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify left)
+		)
+	)
+	(fp_rect
+		(start 25.0 5.2)
+		(end 28.6 6.2)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "c79e9f71-62fe-412e-8f92-8524964423bc")
+	)
+	(fp_text user "COM"
+		(at 29.2 5.7 0)
+		(layer "F.Fab")
+		(uuid "dd1a3260-5d04-47ae-be15-57d2e77cba9a")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+			(justify left)
+		)
+	)
+	(fp_rect
+		(start -4.5 -24.0)
+		(end 36.5 7.0)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "ba7dc1b9-0bef-436e-a48e-3248ce7f79a5")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 11.1 -5.15 0)
+		(layer "F.Fab")
+		(uuid "cd7d961a-23a0-4b3e-b128-8b6b9c9b6ca2")
+		(effects
+			(font
+				(size 1.0 1.0)
+				(thickness 0.15)
+			)
+		)
+	)
+	(pad "" np_thru_hole circle
+		(at 0 0)
+		(size 3.2 3.2)
+		(drill 3.2)
+		(layers "*.Cu" "*.Mask")
+		(uuid "326f5ac3-5b59-48e9-adf6-5cc05fbfbacd")
+	)
+	(pad "" np_thru_hole circle
+		(at 22.2 -10.3)
+		(size 3.2 3.2)
+		(drill 3.2)
+		(layers "*.Cu" "*.Mask")
+		(uuid "684a6e2c-709f-4c77-935d-f9c65b9d08aa")
+	)
+	(embedded_fonts no)
+	(model "${AA_3DMODELS}/microswitch_KW3-16A-6C_FP.step"
+		(offset
+			(xyz 0 0 5.1)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)
