@@ -1,0 +1,161 @@
+(footprint "M12_RS250-0745"
+	(version 20241229)
+	(generator "pcbnew")
+	(generator_version "9.0")
+	(layer "F.Cu")
+	(descr "RS PRO 250-0745 M12 A-coded 5-pin male panel-mount connector, front mounting, PG9 rear thread, pre-wired 500 mm 0.34 mm2 PVC leads. Panel cut-out 15.5 mm; panel/PCB up to 3 mm thick. Mechanical only: the leads are wired by hand, no pads.")
+	(tags "M12 A-coded 5 pin panel mount connector sensor PG9")
+	(property "Reference" "J**"
+		(at 0 -12.2 0)
+		(layer "F.SilkS")
+		(uuid "6ea293f4-af38-422b-bd98-59c343c52d33")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Value" "M12_A_5pin_male"
+		(at 0 12.2 0)
+		(layer "F.Fab")
+		(uuid "42a37ac7-611d-4492-8e5d-5b79edd301ea")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Datasheet" "https://uk.rs-online.com/web/p/products/2500745"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "867fa00d-0eb5-41cb-ac4a-d38ba63c875d")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Description" "RS PRO M12 A-coded 5-pin male panel-mount connector, pre-wired"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "445b5042-7c04-482e-a6ef-a5d993283ac5")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(attr exclude_from_pos_files)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_poly
+		(pts (xy 0.0000 9.8150) (xy -8.5000 4.9075) (xy -8.5000 -4.9075) (xy -0.0000 -9.8150) (xy 8.5000 -4.9075) (xy 8.5000 4.9075))
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "0d0096a0-d692-494f-80e1-f0a9ebc4ff0d")
+	)
+	(fp_poly
+		(pts (xy 0.0000 10.9697) (xy -9.5000 5.4848) (xy -9.5000 -5.4848) (xy -0.0000 -10.9697) (xy 9.5000 -5.4848) (xy 9.5000 5.4848))
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(fill no)
+		(layer "B.Fab")
+		(uuid "1d2c4442-3395-48a4-9373-43c70644d2a6")
+	)
+	(fp_circle
+		(center 0 0)
+		(end 6 0)
+		(stroke
+			(width 0.1)
+			(type dash)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "3a097d68-f168-441b-a465-c781fe1b8343")
+	)
+	(fp_circle
+		(center 0 0)
+		(end 10.4 0)
+		(stroke
+			(width 0.12)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "55fd7280-a319-41a6-a3fa-85bb46d2c936")
+	)
+	(fp_circle
+		(center 0 0)
+		(end 10.5 0)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.CrtYd")
+		(uuid "1d55d209-697b-4a1c-a8a7-06d4a0691efd")
+	)
+	(fp_circle
+		(center 0 0)
+		(end 12.5 0)
+		(stroke
+			(width 0.05)
+			(type solid)
+		)
+		(fill no)
+		(layer "B.CrtYd")
+		(uuid "e59c39d2-5c40-44bc-b536-a4556531262e")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 0 0 0)
+		(layer "F.Fab")
+		(uuid "45f07242-b615-4474-afea-f7639904cbed")
+		(effects
+			(font
+				(size 1.0 1.0)
+				(thickness 0.15)
+			)
+		)
+	)
+	(fp_text user "panel hole 15.5 mm"
+		(at 0 -7.2 0)
+		(layer "Cmts.User")
+		(uuid "2f833062-cd8e-4619-af95-45bcf901d3dc")
+		(effects
+			(font
+				(size 0.8 0.8)
+				(thickness 0.12)
+			)
+		)
+	)
+	(pad "" np_thru_hole circle
+		(at 0 0)
+		(size 15.5 15.5)
+		(drill 15.5)
+		(layers "*.Cu" "*.Mask")
+		(uuid "97906c70-4404-454b-86be-1038e69ef302")
+	)
+	(embedded_fonts no)
+	(model "${AA_3DMODELS}/M12_RS250-0745.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 0)
+		)
+	)
+)
