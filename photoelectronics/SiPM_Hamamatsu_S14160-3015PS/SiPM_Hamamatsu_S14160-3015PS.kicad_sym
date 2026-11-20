@@ -42,7 +42,7 @@
 				(justify left top)
 			)
 		)
-		(property "Datasheet" ""
+		(property "Datasheet" "https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/ssd/s14160-1310ps_etc_kapd1070e.pdf"
 			(at 29.21 -193.65 0)
 			(show_name no)
 			(do_not_autoplace no)

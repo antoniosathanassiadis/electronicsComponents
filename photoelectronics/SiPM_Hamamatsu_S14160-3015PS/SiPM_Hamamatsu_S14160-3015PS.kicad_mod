@@ -28,7 +28,7 @@
 			)
 		)
 	)
-	(property "Datasheet" ""
+	(property "Datasheet" "https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/ssd/s14160-1310ps_etc_kapd1070e.pdf"
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
@@ -221,6 +221,28 @@
 			(font
 				(size 1 1)
 				(thickness 0.15)
+			)
+		)
+	)
+	(fp_rect
+		(start -1.25 -1.5)
+		(end 1.75 1.5)
+		(stroke
+			(width 0.05)
+			(type dash)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "b595730d-3ab0-4363-b2ab-cba196da28f9")
+	)
+	(fp_text user "photosensitive area"
+		(at 0.25 1.75 0)
+		(layer "F.Fab")
+		(uuid "92cbb2b4-6d0b-4d6b-a1a7-0f68ab5f5362")
+		(effects
+			(font
+				(size 0.25 0.25)
+				(thickness 0.04)
 			)
 		)
 	)

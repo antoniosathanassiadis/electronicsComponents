@@ -224,6 +224,28 @@
 			)
 		)
 	)
+	(fp_rect
+		(start -1.25 -1.5)
+		(end 1.75 1.5)
+		(stroke
+			(width 0.05)
+			(type dash)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "3b79bd5b-5833-4a51-b67b-eb3509f32226")
+	)
+	(fp_text user "photosensitive area"
+		(at 0.25 1.75 0)
+		(layer "F.Fab")
+		(uuid "1847c3d2-d14e-4bc2-ad0b-938e7d83ec89")
+		(effects
+			(font
+				(size 0.25 0.25)
+				(thickness 0.04)
+			)
+		)
+	)
 	(pad "1" smd rect
 		(at 0 1.1)
 		(size 4.35 1.1)

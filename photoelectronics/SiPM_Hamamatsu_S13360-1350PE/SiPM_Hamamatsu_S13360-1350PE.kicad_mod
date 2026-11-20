@@ -3,7 +3,7 @@
 	(generator "pcbnew")
 	(generator_version "10.0")
 	(layer "F.Cu")
-	(descr "S13360-1325PE-1")
+	(descr "Hamamatsu S13360-1325PE/-1350PE/-1375PE MPPC, 2.625x2.1x0.85 mm SMD, land pattern KAPDC0056EA (datasheet KAPD1052E); pad 2 cathode, pad 3 anode, 1/4 NC")
 	(tags "Undefined or Miscellaneous")
 	(property "Reference" "U**"
 		(at 0 -2.5 0)
@@ -16,7 +16,7 @@
 			)
 		)
 	)
-	(property "Value" "S133601350PE"
+	(property "Value" "S13360-1350PE"
 		(at 0 0 0)
 		(layer "F.SilkS")
 		(hide yes)
@@ -28,7 +28,7 @@
 			)
 		)
 	)
-	(property "Datasheet" ""
+	(property "Datasheet" "https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/ssd/s13360_series_kapd1052e.pdf"
 		(at 0 0 0)
 		(layer "F.Fab")
 		(hide yes)
@@ -205,6 +205,28 @@
 			)
 		)
 	)
+	(fp_rect
+		(start -0.3875 -0.65)
+		(end 0.9125 0.65)
+		(stroke
+			(width 0.05)
+			(type dash)
+		)
+		(fill no)
+		(layer "F.Fab")
+		(uuid "3cee1ca3-2f01-42b4-979d-6e6f57b7c359")
+	)
+	(fp_text user "photosensitive area"
+		(at 0.2625 0.9 0)
+		(layer "F.Fab")
+		(uuid "dae7ac9c-d00e-4ece-8637-2687f9b91d72")
+		(effects
+			(font
+				(size 0.25 0.25)
+				(thickness 0.04)
+			)
+		)
+	)
 	(pad "1" smd rect
 		(at 1.013 -0.55 90)
 		(size 0.7 0.7)
@@ -232,7 +254,7 @@
 	(embedded_fonts no)
 	(model "${AA_3DMODELS}/SiPM_Hamamatsu_S13360-1350PE.step"
 		(offset
-			(xyz 0 0 0)
+			(xyz 0.2625 0 0)
 		)
 		(scale
 			(xyz 1 1 1)
