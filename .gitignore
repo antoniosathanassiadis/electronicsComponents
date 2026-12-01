@@ -10,3 +10,6 @@ src/.installed
 0collection_symbols/
 0collection_footprints/
 0collection_models/
+*.zip
+api_keys.txt
+.secrets/
