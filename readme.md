@@ -554,7 +554,10 @@ Manufacturer, MPN, Farnell, Mouser, LCSC, grouped by Value + Footprint + MPN) or
   pinout so the graphics are valid, but confirm the part before trusting it.
 - **`STM32G473CBT6` keeps its MPN as the symbol name**, deliberately — it reads
   better on a schematic than the folder name `STM32G4-73CBT6-LQFP48`.
-- **`LEMO_00_Socket` has no 3D model yet.**
+- **`LEMO_00_Socket` (EPK.00.250.NTN) uses KiCad's `LEMO-EPL.00.250.NTN.step`.**
+  Same pin pattern and elbow body, but the EPK sits raised (clearance under
+  the body), so the model's height is approximate. Rotated 90° about z in the
+  source footprint so the barrel follows the courtyard (+y).
 - **`BCP56-6` has no STEP in its folder.** A SOT-223 model (e.g. KiCad's
   `Package_TO_SOT_SMD.3dshapes/SOT-223-3_TabPin2.step`, copied in as
   `BCP56-6.step`) works; the footprint origin is at pad 1, so set the offset

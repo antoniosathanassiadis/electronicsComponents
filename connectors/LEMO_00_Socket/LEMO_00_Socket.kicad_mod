@@ -247,4 +247,15 @@
 		(uuid "e9f0c3a2-c891-4494-aef2-620c9f69edfc")
 	)
 	(embedded_fonts no)
+	(model "${AA_3DMODELS}/LEMO_00_Socket.step"
+		(offset
+			(xyz 0 0 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz 0 0 90)
+		)
+	)
 )
