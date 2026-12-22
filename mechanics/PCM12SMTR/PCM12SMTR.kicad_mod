@@ -402,11 +402,4 @@
 		(uuid "fb73ad09-b71d-43c9-84e5-a13cf14ca903")
 	)
 	(embedded_fonts no)
-			(scale
-			(xyz 1 1 1)
-		)
-		(rotate
-			(xyz 0 0 0)
-		)
-	)
 )

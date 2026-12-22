@@ -322,11 +322,4 @@
 		(roundrect_rratio 0.25)
 	)
 	(embedded_fonts no)
-			(scale
-			(xyz 1 1 1)
-		)
-		(rotate
-			(xyz 0 0 0)
-		)
-	)
 )

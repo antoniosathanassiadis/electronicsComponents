@@ -261,11 +261,4 @@
 		(uuid "6df6f7bc-2215-4f91-8920-244285a2df55")
 	)
 	(embedded_fonts no)
-			(scale
-			(xyz 1 1 1)
-		)
-		(rotate
-			(xyz 0 0 0)
-		)
-	)
 )
